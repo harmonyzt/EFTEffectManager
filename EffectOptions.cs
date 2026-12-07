@@ -44,6 +44,30 @@ namespace EFTEffectManager
         public Color? DescriptionColor { get; set; }
 
         /// <summary>
+        /// Optional in-raid HUD severity. <see cref="EffectSeverity.None"/> does nothing.
+        /// <see cref="EffectSeverity.Mild"/> plays a yellow beam next to the HUD icon.
+        /// <see cref="EffectSeverity.Critical"/> plays a red beam and, unless <see cref="SeveritySlide"/>
+        /// is false, makes the HUD icon jump to the right.
+        /// </summary>
+        public EffectSeverity Severity { get; set; } = EffectSeverity.None;
+
+        /// <summary>
+        /// Only used when <see cref="Severity"/> is <see cref="EffectSeverity.Critical"/>.
+        /// True slides the HUD icon to the right and back.
+        /// False plays only the red beam.
+        /// </summary>
+        public bool SeveritySlide { get; set; } = true;
+
+        /// <summary>
+        /// Only used when <see cref="Severity"/> is <see cref="EffectSeverity.Critical"/>.
+        /// True repeats the critical animation for as long as the effect is active.
+        /// False plays it once.
+        /// </summary>
+        public bool SeverityLoop { get; set; }
+
+        internal bool LoopsSeverity => Severity == EffectSeverity.Critical && SeverityLoop;
+
+        /// <summary>
         /// Path to the PNG icon 
         /// </summary>
         public string IconFilePath { get; set; }
@@ -53,7 +77,9 @@ namespace EFTEffectManager
         /// </summary>
         public Assembly IconAssembly { get; set; }
 
-        /// <summary>Existing sprite, takes priority over the file icon <see cref="IconFilePath"/>.</summary>
+        /// <summary>
+        /// Existing sprite, takes priority over the file icon <see cref="IconFilePath"/>.
+        /// </summary>
         public Sprite IconSprite { get; set; }
 
         /// <summary>
@@ -93,18 +119,24 @@ namespace EFTEffectManager
         /// </summary>
         public float? EffectKind { get; set; }
 
-        /// <summary>Health per second pushed by the effect (positive = heal). See <see cref="EffectKind"/>.</summary>
+        /// <summary>
+        /// Health per second pushed by the effect (positive = heal). See <see cref="EffectKind"/>.
+        /// </summary>
         public float HealthRegenPerSecond { get; set; }
 
-        /// <summary>Energy drained per second (positive = drain). See <see cref="EffectKind"/>.</summary>
+        /// <summary>
+        /// Energy drained per second (positive = drain). See <see cref="EffectKind"/>.
+        /// </summary>
         public float EnergyDrainPerSecond { get; set; }
 
-        /// <summary>Hydration drained per second (positive = drain). See <see cref="EffectKind"/>.</summary>
+        /// <summary>
+        /// Hydration drained per second (positive = drain). See <see cref="EffectKind"/>.
+        /// </summary>
         public float HydrationDrainPerSecond { get; set; }
 
         /// <summary>
         /// Optional effect strength passed to AddEffect.
-        /// Null means the vanilla default of 1. Rate effects scale their pushed rates by it.
+        /// Null means the default of 1. Rate effects scale their pushed rates by it.
         /// </summary>
         public float? Strength { get; set; }
 
@@ -163,6 +195,11 @@ namespace EFTEffectManager
             ValidateTime(DelayTime, nameof(DelayTime));
             ValidateTime(WorkTime, nameof(WorkTime));
             ValidateTime(ResidueTime, nameof(ResidueTime));
+
+            if (!Enum.IsDefined(typeof(EffectSeverity), Severity))
+            {
+                throw new ArgumentException($"EffectOptions.Severity must be a valid EffectSeverity value, got {Severity}.");
+            }
 
             foreach (EStimulatorBuffType buff in StimBuffTriggers)
                 if (!Enum.IsDefined(typeof(EStimulatorBuffType), buff))

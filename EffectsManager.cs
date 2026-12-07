@@ -23,6 +23,7 @@ namespace EFTEffectManager
         public static readonly Dictionary<Type, EffectRegistration> Registrations = new Dictionary<Type, EffectRegistration>();
 
         internal static readonly Dictionary<string, EffectOptions> TooltipOptions = new Dictionary<string, EffectOptions>();
+        internal static readonly Dictionary<Type, EffectOptions> OptionsByInterface = new Dictionary<Type, EffectOptions>();
 
         public static SpeedPenaltyRegistry MovementSpeedPenalties { get; } = new SpeedPenaltyRegistry();
         public static ErgonomicsPenaltyRegistry ErgonomicsPenalties { get; } = new ErgonomicsPenaltyRegistry();
@@ -174,6 +175,7 @@ namespace EFTEffectManager
 
             HealthHelper._effectNames.Add(iface, effectType.Name);
             TooltipOptions.Add(effectType.Name, options);
+            OptionsByInterface[iface] = options;
             Registrations.Add(effectType, registration);
 
             // Boot our icon store in here after unity deserialization
@@ -247,11 +249,15 @@ namespace EFTEffectManager
                 BulletWhizzPatch.Attach();
                 IconStore.Flush();
 
-                foreach (IHealthEffect effect in player.HealthController.GetAllEffects().ToArray())
+                IHealthEffect[] existingEffects = player.HealthController.GetAllEffects().ToArray();
+                foreach (IHealthEffect effect in existingEffects)
                 {
                     NotifyEffectStrengthChanged(effect);
                     ApplyEffectSkillBonuses(effect);
                 }
+
+                // Effects restored with the profile are not "new" - don't announce them.
+                EffectSeverityHud.MarkExisting(existingEffects);
 
                 RefreshPenalties(player);
                 //Log.LogInfo("EFTEffectManager: raid session started.");
@@ -290,8 +296,31 @@ namespace EFTEffectManager
             {
                 Log.LogError($"EFTEffectManager: speed cleanup failed: {e}");
             }
+
+            try
+            {
+                try
+                {
+                    FastVignette.Clear();
+                }
+                catch (Exception e)
+                {
+                    Log.LogError($"EFTEffectManager: vignette cleanup failed: {e}");
+                }
+
+                try
+                {
+                    BlurEdges.Clear();
+                    BlurScreen.Clear();
+                }
+                catch (Exception e)
+                {
+                    Log.LogError($"EFTEffectManager: blur cleanup failed: {e}");
+                }
+            }
             finally
             {
+                EffectSeverityHud.Reset();
                 RaidPlayer = null;
                 _raidWorld = null;
                 _lastErgonomicsPenalty = null;
@@ -306,6 +335,8 @@ namespace EFTEffectManager
             }
 
             Trace($"added {effect.GetType().Name} on {effect.BodyPart}");
+            EffectSeverityHud.NotifyAdded(effect);
+
             Raise(LocalEffectAdded, player, effect);
         }
 
@@ -383,6 +414,8 @@ namespace EFTEffectManager
             }
 
             Trace($"removed {effect.GetType().Name} on {effect.BodyPart}");
+
+            EffectSeverityHud.NotifyRemoved(effect);
             RevertEffectSkillBonuses(effect);
             Raise(LocalEffectRemoved, player, effect);
             RefreshPenalties(player);
@@ -561,6 +594,24 @@ namespace EFTEffectManager
             registration = null;
 
             return effect != null && Registrations.TryGetValue(effect.GetType(), out registration);
+        }
+
+        /// <summary>
+        /// Find the options of a registered effect through its marker interface
+        /// </summary>
+        internal static EffectOptions FindOptions(Type type)
+        {
+            if (type == null)
+            {
+                return null;
+            }
+
+            if (OptionsByInterface.TryGetValue(type, out EffectOptions options))
+            {
+                return options;
+            }
+
+            return TooltipOptions.TryGetValue(type.Name, out options) ? options : null;
         }
 
         /// <summary>Wraps text in a TextMeshPro color tag (used by names and descriptions).</summary>

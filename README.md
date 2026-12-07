@@ -10,9 +10,18 @@ Overview
 
 A library that takes care of all the **plumbing** required to add **custom health effects** to SPT mods, making it as easy as it possibly can be. For free.
 
-Please note that some functions inside may not be final and are subject to change. I suggest reading through API Docs carefully to get a precise understanding of what this API does.
+### Offers
+- Creating and managing custom health effects with custom descriptions and icons.
+- Creating custom buffs within the effect (i.e Strength +10).
+- Creating stimulator-like health effects.
+- Managing health and limbs with many helpers.
+- Creating, managing and driving custom screen effects with ease. Currently ships FastVignette, Edge Screen Blur, and Fullscreen Blur.
+- Independence of other mods using same API calls - library is idempotent, so certain calls would be ignored, or stack on each other. (For example if you have two mods that add blur and vignettes, they will stack on top)
+- And so much more.
 
 Navigate to **API Docs** to see how to work with it and make your own logic.
+
+> Please note that some functions inside may not be final and are subject to change. I suggest reading through API Docs carefully to get a precise understanding of what this API does.
 
 Setting Up
 ------------
@@ -115,6 +124,110 @@ float hp = EffectsManager.GetHealthFraction(hc);   // whole body, 0..1
 bool isHurt = hp < 0.4f && EffectsManager.HasPain(hc);
 bool isLegBleeding = EffectsManager.IsBleeding(hc, EBodyPart.LeftLeg);
 ```
+
+### ![](https://github.com/harmonyzt/BrokenLimbsDontHeal/blob/main/Preview/icon_foundinraid_quest_small.png?raw=true) **Vignettes** - independent full-screen overlays
+
+Draw simple vignettes with one line of code. Or more, if you want
+
+- `FastVignette.Play(FastVignetteOptions options = null)` - create one vignette and get a return of `FastVignetteHandle` (see below).
+- `FastVignette.Play(strength, duration, fadeIn = 0.25f, fadeOut = 0.5f, color = null, range = 0.85f, sortingOrder = -100)` - one-shot vignette. Play it whenever you want once, and forget.
+- `FastVignette.Create(FastVignetteOptions options = null)` - creates a vignette with unlimited lifetime; to make it work, use the returned handle.
+- `FastVignette.Clear()` - immediately removes every vignette created through the API. The end of a raid does this automatically.
+
+**FastVignetteOptions**:
+
+- `Color` - color (surprise) of a vignette.
+- `Strength` - peak opacity, 0..1.
+- `Range` - how far the vignette reaches toward the center, 0..1.
+- `Duration` - time in seconds, fades included. 0 or float.PositiveInfinity keeps it alive until you stop it.
+- `FadeIn` / `FadeOut` - seconds to go from invisible to `Strength` and back.
+- `SortingOrder` - canvas order. -100 keeps it below the HUD and stacking with other FastVignettes.
+- `UnscaledTime` - `true` (default) keeps animating in pause. Set it to `false` when the animation should follow `Time.timeScale`. Usually more of a compat with Pause mods.
+
+**FastVignetteHandle**:
+
+- `IsAlive`, `Strength`, `Alpha`, `Color`, `Range` - live states of the handle
+- `SetStrength(float)` - fades toward the new strength (0..1). Call it every frame for smooth transition
+- `FadeOut(seconds = -1f)` - fades out using `FadeOut` (or the override) and then removes itself.
+- `Stop()` - removes the vignette (no fade out).
+
+```csharp
+// Play once
+FastVignette.Play(strength: 0.8f, duration: 1.2f, fadeIn: 0.1f, fadeOut: 0.6f);
+
+// Vignette driven by your own logic
+FastVignetteHandle vignette = FastVignette.Create(new FastVignetteOptions
+{
+    Color = new Color(0.15f, 0f, 0f),
+    Range = 0.9f,
+    FadeIn = 0.2f,
+    FadeOut = 0.8f,
+});
+
+// ...each tick, somewhere in the mod
+vignette.SetStrength(someValueHere);   // 0..1
+
+// ...when done
+vignette.FadeOut();
+```
+
+### ![](https://github.com/harmonyzt/BrokenLimbsDontHeal/blob/main/Preview/icon_foundinraid_quest_small.png?raw=true) **Blurs** - blurred edges or the whole screen
+
+Simple as is. Blur whatever, whenever, however you want.
+
+- `BlurEdges` - blurs the edges.
+- `BlurScreen` - blurs the entire screen.
+
+Both have:
+
+- `Play(BlurOptions options = null)` - creates one blur and returns a `BlurHandle`.
+- `Play(strength, duration, fadeIn = 0.25f, fadeOut = 0.5f, blurSize = 0.5f)` - shorthand for a one-shot blur. `BlurEdges` also takes `range = 0.85f` at the end.
+- `Create(BlurOptions options = null)` - creates a blur with unlimited lifetime; drive it through the returned handle.
+- `Clear()` - immediately removes every blur. Use at risk.
+
+`BlurOptions`:
+
+- `Strength` - peak opacity, 0..1.
+- `Range` - how far the blur reaches toward the center, 0..1. BlurEdges only.
+- `BlurSize` - blur radius, 0..1. 0 is a light blur, 1 is a strong blur.
+- `Duration`, `FadeIn`, `FadeOut` - lifetime and fades, same meaning as `FastVignetteOptions`.
+- `Color` - tint multiplied into the blurred image. White (default) keeps the original colors; a dark tint darkens the blurred area.
+- `UnscaledTime` - fade timing, default `true`.
+
+`BlurHandle` also mirrors `FastVignetteHandle`.
+
+```csharp
+// Blur the edges for a moment
+BlurEdges.Play(strength: 0.9f, duration: 1.5f, fadeIn: 0.1f, fadeOut: 0.5f, blurSize: 0.6f);
+
+// Blur everything for a moment
+BlurScreen.Play(strength: 1f, duration: 1f);
+
+// Blur driven by your own values
+BlurHandle blur = BlurEdges.Create(new BlurOptions
+{
+    BlurSize = 0.5f,
+    Range = 0.9f,
+});
+
+// ...each tick
+blur.SetStrength(amount);   // 0..1
+
+// ...when done
+blur.FadeOut();
+```
+
+> Blur is real screen (GPU) work. It is relatively cheap, but be careful and use blurs only while the effect is actually needed.
+
+### ![](https://github.com/harmonyzt/BrokenLimbsDontHeal/blob/main/Preview/icon_foundinraid_quest_small.png?raw=true) **HUD severity** - announce an effect on the in-raid health panel
+
+Set these in `EffectOptions`:
+
+- `Severity` - `None` (default), `Mild` (yellow beam) or `Critical` (red beam, the icon jumps, and the health panel stays visible).
+- `SeveritySlide` - `false` turns off the icon jump for `Critical`.
+- `SeverityLoop` - `true` repeats the `Critical` animation for as long as the effect is active.
+
+To trigger it yourself, use `EffectSeverityHud.Announce(effect, severity, slide = true)` for a single play, or `EffectSeverityHud.StartLoop(effect, slide = true)` and `EffectSeverityHud.StopLoop(effect)` when an effect turns critical halfway through.
 
 ### ![](https://github.com/harmonyzt/BrokenLimbsDontHeal/blob/main/Preview/icon_foundinraid_quest_small.png?raw=true) **Skills** - temporary skill levels, just like how stims give you skill buffs.
 
@@ -241,7 +354,7 @@ For more, please see  **"Custom Logic Example"** tab.
 
 These options are used to register your effect.
 
-- `DisplayName` - Optional display text for the health tooltip. Leave it empty to use EFT’s localized effect name. Color tags are supported.
+- `DisplayName` - Optional display text for the health tooltip. Leave it empty to use EFTï¿½s localized effect name. Color tags are supported.
 - `NameColor` - Optional `Color` for the effect name. The timer suffix keeps its normal color.
 - `Description` - Static line(s) shown under the effect name in the health UI tooltip. Use `\n` for multiple lines. Raw text - call `.Localized()` yourself if you need localization. Color tags are supported here too.
 - `DescriptionProvider` - `Func<IHealthEffect, string>` for dynamic lines. Called every time the tooltip refreshes (about once per second while hovered, plus on effect add/update/residue/remove), so it can show live values. Return `null`/empty to fall back to `Description`.
@@ -727,11 +840,11 @@ EffectsManager.LocalBodyPartDestroyed += (player, bodyPart, damageType) =>
 How to properly make icons
 ------------
 
-If you're about to use this API to make a mod, please FOLLOW THESE RULES:
-- Health icon dimensions should be 24x22. Otherwise, something can go wrong, and I won't be resposible for it
+If you're about to use this API to make a mod and use custom icons, please FOLLOW THESE RULES:
+- Health icon dimensions should be 24x22. This is how original icons are made.
 - Your image should have 1 pixel margin on the LEFT (1 pixel of transparency).
-- Your image should have a 1 pixel border (to not break the EFT's vibe).
-- Yes, you can reuse any image EFT already has, as long as it would not confuse players.
+- Your image should have a 1 pixel border. Look at any (most) effect icon in photo editor and you'll see.
+- You can reuse any effect image the game already has (not recommended).
 
 Can't? You can pick an existing health UI icon and redraw anything on top of it, leaving a border untouched -
 [Click Here](https://github.com/harmonyzt/EFTEffectManager/blob/main/Media/example_icon.png)
