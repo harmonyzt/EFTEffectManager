@@ -52,8 +52,8 @@ namespace EFTEffectManager
             }
 
             IdentityByManaged[managed] = native;
-            
             nint classPointer = ClassPointerOf(native);
+
             if (classPointer != IntPtr.Zero && !ManagedByIdentityPointer.ContainsKey(classPointer))
             {
                 ManagedByIdentityPointer[classPointer] = managed;
@@ -78,9 +78,8 @@ namespace EFTEffectManager
                 return null;
             }
 
-            if (IdentityByManaged.TryGetValue(managed, out Il2CppSystem.Type native)
-                || IdentityByMarker.TryGetValue(managed, out native)
-                || NativeByManaged.TryGetValue(managed, out native))
+            if (IdentityByManaged.TryGetValue(managed, out Il2CppSystem.Type native) || IdentityByMarker.TryGetValue(managed, out native)
+                                                                                     || NativeByManaged.TryGetValue(managed, out native))
             {
                 return native;
             }
@@ -189,8 +188,7 @@ namespace EFTEffectManager
                 nint classPointer = IL2CPP.il2cpp_object_get_class(instance.Pointer);
                 if (classPointer != IntPtr.Zero)
                 {
-                    if (ManagedByClassPointer.TryGetValue(classPointer, out Type managed)
-                        || ManagedByIdentityPointer.TryGetValue(classPointer, out managed))
+                    if (ManagedByClassPointer.TryGetValue(classPointer, out Type managed) || ManagedByIdentityPointer.TryGetValue(classPointer, out managed))
                     {
                         return managed;
                     }

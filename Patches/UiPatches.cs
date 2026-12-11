@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using EFT.HealthSystem;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
 
 namespace EFTEffectManager.Patches
 {
@@ -55,8 +56,7 @@ namespace EFTEffectManager.Patches
             }
         }
 
-        [HarmonyPatch(typeof(EffectDescription), nameof(EffectDescription.Replace),
-            new Type[] { typeof(Il2CppSystem.Collections.Generic.List<SimpleBuffDescription>) })]
+        [HarmonyPatch(typeof(EffectDescription), nameof(EffectDescription.Replace), new Type[] { typeof(Il2CppSystem.Collections.Generic.List<SimpleBuffDescription>) })]
         public static class ReplaceBuffsPatch
         {
             private static void Prefix(EffectDescription __instance, ref Il2CppSystem.Collections.Generic.List<SimpleBuffDescription> __0)
@@ -88,6 +88,19 @@ namespace EFTEffectManager.Patches
         {
             private static void Postfix(BuffDescription __instance, ref string __result)
             {
+                // Check the actual native type before reading fields through BuffDescription
+                if (__instance == null)
+                {
+                    return;
+                }
+
+                nint actualClass = IL2CPP.il2cpp_object_get_class(__instance.Pointer);
+                nint buffClass = Il2CppClassPointerStore.GetNativeClassPointer(typeof(BuffDescription));
+                if (actualClass == 0 || buffClass == 0 || !IL2CPP.il2cpp_class_is_assignable_from(buffClass, actualClass))
+                {
+                    return;
+                }
+
                 string key = __instance.Text;
                 if (key == null || !EffectsManager.TooltipOptions.TryGetValue(key, out EffectOptions options))
                 {

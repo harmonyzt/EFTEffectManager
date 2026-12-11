@@ -115,9 +115,7 @@ namespace EFTEffectManager.Patches
         {
             private static void Postfix(BaseHealthController<ActiveHealthController.Effect> __instance, IStimulatorBuff buff, bool isUpdateCall)
             {
-                if (!isUpdateCall && _current != null
-                    && Il2CppTypeBridge.SameInstance(_current.Controller, __instance)
-                    && Il2CppTypeBridge.SameInstance(_current.Buff, buff))
+                if (!isUpdateCall && _current != null && Il2CppTypeBridge.SameInstance(_current.Controller, __instance) && Il2CppTypeBridge.SameInstance(_current.Buff, buff))
                 {
                     _current.Accepted = true;
                 }

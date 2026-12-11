@@ -39,7 +39,7 @@ namespace EFTEffectManager.Patches
         private static bool ShouldTick(ActiveHealthController.Effect effect)
         {
             int frame = Time.frameCount;
-            if (frame != _frame)
+            if (_ticked == null || frame != _frame)
             {
                 _frame = frame;
                 _ticked ??= new HashSet<nint>();

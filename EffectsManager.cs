@@ -10,7 +10,6 @@ using EFTEffectManager.Patches;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.Injection;
-using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.Runtime;
 
 namespace EFTEffectManager
@@ -45,7 +44,6 @@ namespace EFTEffectManager
         public static event Action<ActiveHealthController, IHealthEffect> MedCuredEffect;
         public static event Action<ActiveHealthController, IHealthEffect> StimCuredEffect;
         public static event Action<ActiveHealthController, IHealthEffect> StimDebuffedEffect;
-        
 
         /// <summary>Accepted native stim activation/deactivation. One-shot entries can have Active=false.</summary>
         public static event Action<ActiveHealthController, ActiveHealthController.Stimulator.Buff, bool> StimBuffChanged;
@@ -79,7 +77,7 @@ namespace EFTEffectManager
                 {
                     harmony.PatchAll(typeof(EffectsManager).Assembly);
                     _patched = true;
-                    
+
                     Log.LogInfo("EFTEffectManager: shared patches installed.");
                 }
                 catch
@@ -209,7 +207,7 @@ namespace EFTEffectManager
 
             Action<T> emptyCallback = (effect) => { };
 
-            // convert standard float? to Il2CppSystem.Nullable<float>
+            // Helper to convert standard float? to Il2CppSystem.Nullable<float>
             Il2CppSystem.Nullable<float> ToIl2CppNullable(float? value)
             {
                 if (value.HasValue)
@@ -218,23 +216,15 @@ namespace EFTEffectManager
             }
 
             var registration = new EffectRegistration(effectType, iface, nativeType, options,
-                (controller, part) => controller.AddEffect<T>(
-                    part, 
-                    ToIl2CppNullable(options.DelayTime), 
-                    ToIl2CppNullable(options.WorkTime), 
-                    ToIl2CppNullable(options.ResidueTime), 
-                    ToIl2CppNullable(options.Strength),
-                    emptyCallback),
-                (controller, part) => 
+                (controller, part) => controller.AddEffect<T>(part, ToIl2CppNullable(options.DelayTime), ToIl2CppNullable(options.WorkTime), ToIl2CppNullable(options.ResidueTime),
+                    ToIl2CppNullable(options.Strength), emptyCallback), (controller, part) =>
                 {
                     var effect = controller.FindExistingEffect<T>(part);
                     if (effect != null && effect.Pointer != IntPtr.Zero)
                     {
                         effect.ForceRemove();
                     }
-                },
-                (controller, part) => controller.FindActiveEffect<T>(part),
-                (controller, part) => controller.FindExistingEffect<T>(part));
+                }, (controller, part) => controller.FindActiveEffect<T>(part), (controller, part) => controller.FindExistingEffect<T>(part));
 
             // Our marker interface is a managed-only type, so it has no Il2CppSystem.Type of its own
             Il2CppTypeBridge.RegisterManaged(effectType, nativeType);
@@ -257,6 +247,7 @@ namespace EFTEffectManager
                 {
                     HealthHelper._effectNames.Add(offlineNative, effectType.Name);
                 }
+
                 HealthHelper.EffectActivator<OfflineHealthController>._constructors.Add(effectType.Name, CreateFactory(options.OfflineEffectType));
             }
 
@@ -272,6 +263,7 @@ namespace EFTEffectManager
                 {
                     HealthHelper._effectNames.Add(networkNative, effectType.Name);
                 }
+
                 HealthHelper.EffectActivator<NetworkHealthController>._constructors.Add(effectType.Name, CreateFactory(options.NetworkEffectType));
             }
 
@@ -320,14 +312,12 @@ namespace EFTEffectManager
 
         private static Il2CppSystem.Func<Il2CppSystem.Object> CreateFactory<T>() where T : ActiveHealthController.Effect
         {
-            return DelegateSupport.ConvertDelegate<Il2CppSystem.Func<Il2CppSystem.Object>>(
-                new Func<Il2CppSystem.Object>(CreateInjected<T>));
+            return DelegateSupport.ConvertDelegate<Il2CppSystem.Func<Il2CppSystem.Object>>(new Func<Il2CppSystem.Object>(CreateInjected<T>));
         }
 
         private static Il2CppSystem.Func<Il2CppSystem.Object> CreateFactory(Type type)
         {
-            return DelegateSupport.ConvertDelegate<Il2CppSystem.Func<Il2CppSystem.Object>>(
-                new Func<Il2CppSystem.Object>(() => (Il2CppSystem.Object)CreateInjected(type)));
+            return DelegateSupport.ConvertDelegate<Il2CppSystem.Func<Il2CppSystem.Object>>(new Func<Il2CppSystem.Object>(() => (Il2CppSystem.Object)CreateInjected(type)));
         }
 
         /// <summary>
@@ -350,8 +340,7 @@ namespace EFTEffectManager
             nint pointer = IL2CPP.il2cpp_object_new(classPointer);
             IL2CPP.il2cpp_runtime_object_init(pointer);
 
-            MethodInfo get = typeof(Il2CppObjectPool).GetMethod(nameof(Il2CppObjectPool.Get), BindingFlags.Public | BindingFlags.Static)
-                .MakeGenericMethod(type);
+            MethodInfo get = typeof(Il2CppObjectPool).GetMethod(nameof(Il2CppObjectPool.Get), BindingFlags.Public | BindingFlags.Static).MakeGenericMethod(type);
             return get.Invoke(null, new object[] { pointer });
         }
 
@@ -428,7 +417,7 @@ namespace EFTEffectManager
                 EffectSeverityHud.MarkExisting(existingEffects);
 
                 RefreshPenalties(player);
-                
+
                 Log.LogInfo("EFTEffectManager: raid session started.");
             }
             catch (Exception e)
@@ -791,8 +780,8 @@ namespace EFTEffectManager
             }
 
             Type effectType = Il2CppTypeBridge.ToManagedInstance(effect) ?? effect.GetType();
-            return Registrations.TryGetValue(effectType, out registration)
-                   || CounterpartRegistrations.TryGetValue(effectType, out registration);
+
+            return Registrations.TryGetValue(effectType, out registration) || CounterpartRegistrations.TryGetValue(effectType, out registration);
         }
 
         /// <summary>

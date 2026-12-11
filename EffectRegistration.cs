@@ -25,9 +25,8 @@ namespace EFTEffectManager
         private readonly Func<ActiveHealthController, EBodyPart, IHealthEffect> _findExisting;
 
         internal EffectRegistration(Type effectType, Type interfaceType, Il2CppSystem.Type nativeType, EffectOptions options,
-            Func<ActiveHealthController, EBodyPart, IHealthEffect> add,
-            Action<ActiveHealthController, EBodyPart> remove, Func<ActiveHealthController, EBodyPart, IHealthEffect> find,
-            Func<ActiveHealthController, EBodyPart, IHealthEffect> findExisting)
+            Func<ActiveHealthController, EBodyPart, IHealthEffect> add, Action<ActiveHealthController, EBodyPart> remove,
+            Func<ActiveHealthController, EBodyPart, IHealthEffect> find, Func<ActiveHealthController, EBodyPart, IHealthEffect> findExisting)
         {
             EffectType = effectType;
             InterfaceType = interfaceType;
