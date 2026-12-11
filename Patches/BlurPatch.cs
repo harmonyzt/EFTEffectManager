@@ -4,28 +4,25 @@ using UnityEngine;
 
 namespace EFTEffectManager.Patches
 {
-    [HarmonyPatch(typeof(SSAAImpl), "OnRenderImage")]
+    // SSAAImpl to SSAAPropagator
+    [HarmonyPatch(typeof(SSAAPropagator), nameof(SSAAPropagator.GetSourceDestination))]
     internal static class BlurPatch
     {
-        private static void Prefix(SSAAImpl __instance, SSAAPropagator ____ssaaPropagator)
+        private static void Postfix(SSAAPropagator __instance, ref RenderTexture source)
         {
-            if (!BlurInstance.AnyActive || ____ssaaPropagator == null || !CameraManager.Exist)
-            {
+            if (!BlurInstance.AnyActive || source == null || !CameraManager.Exist)
                 return;
-            }
 
             Camera camera = CameraManager.Instance.Camera;
             if (camera == null || camera.gameObject != __instance.gameObject)
-            {
                 return;
+
+            if (camera.allowHDR || camera.actualRenderingPath == RenderingPath.DeferredShading)
+            {
+                return; 
             }
 
-            // The real image is passed through this popagator
-            // Stupid fucking fuck I HATE YOU I HATE YOU I HATE YOU
-            if (____ssaaPropagator.GetSourceDestination(out RenderTexture image, out _))
-            {
-                BlurInstance.RenderAll(image);
-            }
+            BlurInstance.RenderAll(source);
         }
     }
 }

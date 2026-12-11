@@ -1,8 +1,7 @@
 using System;
-using System.Collections.Generic;
-using System.Reflection.Emit;
 using EFT;
 using HarmonyLib;
+using UnityEngine;
 
 namespace EFTEffectManager.Patches
 {
@@ -23,14 +22,18 @@ namespace EFTEffectManager.Patches
             }
         }
 
-        // EFT applies ordinary state limits to walking; sprint reads this separate limit
-        [HarmonyPatch(typeof(MovementContext), nameof(MovementContext.StateSprintSpeedLimit), MethodType.Getter)]
+        // UpdateSpeedLimit is the recompute that turns _speedLimits into StateSpeedLimit/StateSprintSpeedLimit
+        [HarmonyPatch(typeof(MovementContext), nameof(MovementContext.UpdateSpeedLimit))]
         [HarmonyPostfix]
-        private static void StateSprintSpeedLimit_Postfix(MovementContext __instance, ref float __result)
+        private static void UpdateSpeedLimit_Postfix(MovementContext __instance)
         {
             try
             {
-                __result *= EffectsManager.MovementSpeedPenalties.FactorFor(__instance);
+                float factor = EffectsManager.MovementSpeedPenalties.FactorFor(__instance);
+                if (factor < 1f)
+                {
+                    __instance.StateSprintSpeedLimit *= factor;
+                }
             }
             catch (Exception e)
             {
@@ -38,15 +41,18 @@ namespace EFTEffectManager.Patches
             }
         }
 
-        // The getter is what weapon code and EFTs own rebuilds read - add our sum on top,
-        // never write into EFTs _ergonomicsPenalty field.
-        [HarmonyPatch(typeof(Player), nameof(Player.ErgonomicsPenalty), MethodType.Getter)]
+        // Put the custom penalty back after every rebuild
+        [HarmonyPatch(typeof(Player), nameof(Player.RecalculateEquipmentParams))]
         [HarmonyPostfix]
-        private static void ErgonomicsPenalty_Postfix(Player __instance, ref float __result)
+        private static void RecalculateEquipmentParams_Postfix(Player __instance)
         {
             try
             {
-                __result += EffectsManager.ErgonomicsPenalties.TotalFor(__instance);
+                if (EffectsManager.ErgonomicsPenalties.ReapplyAfterRebuild(__instance))
+                {
+                    (__instance.HandsController as Player.FirearmController)?.RecalculateErgonomic();
+                    __instance.ProceduralWeaponAnimation?.UpdateWeaponVariables();
+                }
             }
             catch (Exception e)
             {
@@ -54,42 +60,59 @@ namespace EFTEffectManager.Patches
             }
         }
 
-        // Sprint reports raw input to the HUD. Keep it within the native walk cap.
+        // Sprint reports its raw 0..1 input speed to the HUD
         [HarmonyPatch(typeof(Player), nameof(Player.RaiseChangeSpeedEvent))]
         private static class RaiseChangeSpeedEventPatch
         {
-            [HarmonyTranspiler]
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            [HarmonyPrefix]
+            private static void Prefix(Player __instance, out float __state)
             {
-                List<CodeInstruction> codes = new List<CodeInstruction>(instructions);
-                System.Reflection.MethodBase getter = AccessTools.PropertyGetter(typeof(MovementContext), nameof(MovementContext.CharacterMovementSpeed));
-                System.Reflection.MethodInfo replacement = AccessTools.Method(typeof(RaiseChangeSpeedEventPatch), nameof(ScaleMeterSpeed));
+                __state = float.NaN;
 
-                int matches = 0;
-                foreach (CodeInstruction instruction in codes)
+                try
                 {
-                    if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) && Equals(instruction.operand, getter))
+                    MovementContext context = __instance.MovementContext;
+                    if (context == null || EffectsManager.MovementSpeedPenalties.FactorFor(context) >= 1f)
                     {
-                        instruction.opcode = OpCodes.Call;
-                        instruction.operand = replacement;
-                        matches++;
+                        return;
                     }
-                }
 
-                if (matches != 1)
+                    float speed = context._CharacterMovementSpeed_k__BackingField;
+                    float clamped = Mathf.Min(speed, context.StateSpeedLimit);
+                    if (clamped >= speed)
+                    {
+                        return;
+                    }
+
+                    __state = speed;
+                    context._CharacterMovementSpeed_k__BackingField = clamped;
+                }
+                catch (Exception e)
                 {
-                    throw new InvalidOperationException($"EFTEffectManager: expected exactly one CharacterMovementSpeed read in "
-                                                        + $"{nameof(Player.RaiseChangeSpeedEvent)}, found {matches}.");
+                    EffectsManager.Log.LogError($"EFTEffectManager: sprint HUD clamp failed: {e}");
                 }
-
-                return codes;
             }
 
-            private static float ScaleMeterSpeed(MovementContext context)
+            [HarmonyFinalizer]
+            private static void Finalizer(Player __instance, float __state)
             {
-                return EffectsManager.MovementSpeedPenalties.FactorFor(context) < 1f
-                    ? UnityEngine.Mathf.Min(context.CharacterMovementSpeed, context.StateSpeedLimit)
-                    : context.CharacterMovementSpeed;
+                if (float.IsNaN(__state))
+                {
+                    return;
+                }
+
+                try
+                {
+                    MovementContext context = __instance.MovementContext;
+                    if (context != null)
+                    {
+                        context._CharacterMovementSpeed_k__BackingField = __state;
+                    }
+                }
+                catch (Exception e)
+                {
+                    EffectsManager.Log.LogError($"EFTEffectManager: sprint HUD restore failed: {e}");
+                }
             }
         }
     }

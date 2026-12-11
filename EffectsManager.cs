@@ -8,6 +8,10 @@ using EFT.Ballistics;
 using EFT.HealthSystem;
 using EFTEffectManager.Patches;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Injection;
+using Il2CppInterop.Runtime.InteropTypes;
+using Il2CppInterop.Runtime.Runtime;
 
 namespace EFTEffectManager
 {
@@ -17,10 +21,12 @@ namespace EFTEffectManager
         internal static readonly ManualLogSource Log = Logger.CreateLogSource("EFTEffectManager");
         private static readonly object InitLock = new object();
         private static bool _patched;
+        private static bool _injectedTypesRegistered;
         private static float? _lastErgonomicsPenalty;
         private static GameWorld _raidWorld;
 
         public static readonly Dictionary<Type, EffectRegistration> Registrations = new Dictionary<Type, EffectRegistration>();
+        private static readonly Dictionary<Type, EffectRegistration> CounterpartRegistrations = new Dictionary<Type, EffectRegistration>();
 
         internal static readonly Dictionary<string, EffectOptions> TooltipOptions = new Dictionary<string, EffectOptions>();
         internal static readonly Dictionary<Type, EffectOptions> OptionsByInterface = new Dictionary<Type, EffectOptions>();
@@ -39,6 +45,7 @@ namespace EFTEffectManager
         public static event Action<ActiveHealthController, IHealthEffect> MedCuredEffect;
         public static event Action<ActiveHealthController, IHealthEffect> StimCuredEffect;
         public static event Action<ActiveHealthController, IHealthEffect> StimDebuffedEffect;
+        
 
         /// <summary>Accepted native stim activation/deactivation. One-shot entries can have Active=false.</summary>
         public static event Action<ActiveHealthController, ActiveHealthController.Stimulator.Buff, bool> StimBuffChanged;
@@ -64,12 +71,15 @@ namespace EFTEffectManager
         {
             lock (InitLock)
             {
+                RegisterInjectedTypes();
+
                 if (_patched) return;
                 var harmony = new Harmony(HarmonyId);
                 try
                 {
                     harmony.PatchAll(typeof(EffectsManager).Assembly);
                     _patched = true;
+                    
                     Log.LogInfo("EFTEffectManager: shared patches installed.");
                 }
                 catch
@@ -85,6 +95,39 @@ namespace EFTEffectManager
 
                     throw;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Do MonoBehaviours once, before any of them is instantiated.
+        /// </summary>
+        private static void RegisterInjectedTypes()
+        {
+            if (_injectedTypesRegistered)
+            {
+                return;
+            }
+
+            _injectedTypesRegistered = true;
+
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp<BlurInstance>())
+            {
+                ClassInjector.RegisterTypeInIl2Cpp<BlurInstance>();
+            }
+
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp<FastVignetteInstance>())
+            {
+                ClassInjector.RegisterTypeInIl2Cpp<FastVignetteInstance>();
+            }
+
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp<EffectSeverityPulse>())
+            {
+                ClassInjector.RegisterTypeInIl2Cpp<EffectSeverityPulse>();
+            }
+
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp<EffectTip>())
+            {
+                ClassInjector.RegisterTypeInIl2Cpp<EffectTip>();
             }
         }
 
@@ -108,8 +151,17 @@ namespace EFTEffectManager
                 options.IconAssembly = pluginAssembly;
             }
 
-            Type iface = HealthHelper.ExtractEffectInterface(new T());
-            if (iface == typeof(IHealthEffect) || HealthHelper._effectNames.ContainsKey(iface))
+            // Custom effect classes have to live in IL2CPP
+            EnsureInjected(effectType);
+
+            Type iface = FindMarkerInterface(effectType);
+            if (iface == null)
+            {
+                throw new ArgumentException($"'{effectType.Name}' needs its own IHealthEffect marker interface.");
+            }
+
+            Il2CppSystem.Type nativeType = Il2CppType.Of<T>();
+            if (OptionsByInterface.ContainsKey(iface) || Registrations.Values.Any(candidate => candidate.InterfaceType == iface))
             {
                 throw new ArgumentException($"'{effectType.Name}' needs its own unused IHealthEffect marker interface.");
             }
@@ -122,10 +174,10 @@ namespace EFTEffectManager
                 throw new ArgumentException($"Effect name '{effectType.Name}' is already registered. Use a unique class name.");
             }
 
-            Func<object> offline = Counterpart(options.OfflineEffectType, typeof(OfflineHealthController.Effect), effectType, iface);
-            Func<object> network = Counterpart(options.NetworkEffectType, typeof(NetworkHealthController.Effect), effectType, iface);
+            ValidateCounterpart(options.OfflineEffectType, typeof(OfflineHealthController.Effect), effectType, iface);
+            ValidateCounterpart(options.NetworkEffectType, typeof(NetworkHealthController.Effect), effectType, iface);
 
-            if (options.PersistAcrossRaids && typeof(IRestorable).IsAssignableFrom(effectType) && offline == null)
+            if (options.PersistAcrossRaids && typeof(IRestorable).IsAssignableFrom(effectType) && options.OfflineEffectType == null)
             {
                 throw new ArgumentException($"Persisting '{effectType.Name}' requires an OfflineEffectType with the same class name and marker interface.");
             }
@@ -155,47 +207,163 @@ namespace EFTEffectManager
                 throw new InvalidOperationException("No free health-effect type codes remain.");
             }
 
-            var registration = new EffectRegistration(effectType, iface, options,
-                (controller, part) => controller.AddEffect<T>(part, options.DelayTime, options.WorkTime, options.ResidueTime, options.Strength),
-                (controller, part) => controller.FindExistingEffect<T>(part)?.ForceRemove(), (controller, part) => controller.FindActiveEffect<T>(part),
+            Action<T> emptyCallback = (effect) => { };
+
+            // convert standard float? to Il2CppSystem.Nullable<float>
+            Il2CppSystem.Nullable<float> ToIl2CppNullable(float? value)
+            {
+                if (value.HasValue)
+                    return new Il2CppSystem.Nullable<float>(value.Value);
+                return new Il2CppSystem.Nullable<float>();
+            }
+
+            var registration = new EffectRegistration(effectType, iface, nativeType, options,
+                (controller, part) => controller.AddEffect<T>(
+                    part, 
+                    ToIl2CppNullable(options.DelayTime), 
+                    ToIl2CppNullable(options.WorkTime), 
+                    ToIl2CppNullable(options.ResidueTime), 
+                    ToIl2CppNullable(options.Strength),
+                    emptyCallback),
+                (controller, part) => 
+                {
+                    var effect = controller.FindExistingEffect<T>(part);
+                    if (effect != null && effect.Pointer != IntPtr.Zero)
+                    {
+                        effect.ForceRemove();
+                    }
+                },
+                (controller, part) => controller.FindActiveEffect<T>(part),
                 (controller, part) => controller.FindExistingEffect<T>(part));
+
+            // Our marker interface is a managed-only type, so it has no Il2CppSystem.Type of its own
+            Il2CppTypeBridge.RegisterManaged(effectType, nativeType);
+            Il2CppTypeBridge.RegisterIdentity(effectType, nativeType);
+            Il2CppTypeBridge.RegisterMarker(iface, nativeType);
 
             HealthHelper.EffectTypeCode._typeToByte.Add(effectType.Name, (byte)code);
             HealthHelper.EffectTypeCode._byteToType.Add((byte)code, effectType.Name);
-            HealthHelper.EffectActivator<ActiveHealthController>._constructors.Add(effectType.Name, () => new T());
-            if (offline != null)
+            HealthHelper.EffectActivator<ActiveHealthController>._constructors.Add(effectType.Name, CreateFactory<T>());
+
+            if (options.OfflineEffectType != null)
             {
-                HealthHelper.EffectActivator<OfflineHealthController>._constructors.Add(effectType.Name, offline);
+                EnsureInjected(options.OfflineEffectType);
+                Il2CppSystem.Type offlineNative = Il2CppType.From(options.OfflineEffectType, false);
+                Il2CppTypeBridge.RegisterManaged(options.OfflineEffectType, offlineNative);
+                Il2CppTypeBridge.RegisterIdentity(options.OfflineEffectType, nativeType);
+                CounterpartRegistrations[options.OfflineEffectType] = registration;
+                OptionsByInterface[options.OfflineEffectType] = options;
+                if (!HealthHelper._effectNames.ContainsKey(offlineNative))
+                {
+                    HealthHelper._effectNames.Add(offlineNative, effectType.Name);
+                }
+                HealthHelper.EffectActivator<OfflineHealthController>._constructors.Add(effectType.Name, CreateFactory(options.OfflineEffectType));
             }
 
-            if (network != null)
+            if (options.NetworkEffectType != null)
             {
-                HealthHelper.EffectActivator<NetworkHealthController>._constructors.Add(effectType.Name, network);
+                EnsureInjected(options.NetworkEffectType);
+                Il2CppSystem.Type networkNative = Il2CppType.From(options.NetworkEffectType, false);
+                Il2CppTypeBridge.RegisterManaged(options.NetworkEffectType, networkNative);
+                Il2CppTypeBridge.RegisterIdentity(options.NetworkEffectType, nativeType);
+                CounterpartRegistrations[options.NetworkEffectType] = registration;
+                OptionsByInterface[options.NetworkEffectType] = options;
+                if (!HealthHelper._effectNames.ContainsKey(networkNative))
+                {
+                    HealthHelper._effectNames.Add(networkNative, effectType.Name);
+                }
+                HealthHelper.EffectActivator<NetworkHealthController>._constructors.Add(effectType.Name, CreateFactory(options.NetworkEffectType));
             }
 
-            HealthHelper._effectNames.Add(iface, effectType.Name);
+            HealthHelper._effectNames.Add(nativeType, effectType.Name);
             TooltipOptions.Add(effectType.Name, options);
+            OptionsByInterface[effectType] = options;
             OptionsByInterface[iface] = options;
             Registrations.Add(effectType, registration);
 
             // Boot our icon store in here after unity deserialization
-            IconStore.Enqueue(iface, options, options.IconAssembly ?? effectType.Assembly);
+            IconStore.Enqueue(nativeType, options, options.IconAssembly ?? effectType.Assembly);
             Log.LogInfo($"EFTEffectManager: registered '{effectType.Name}' (code {code}).");
 
             return registration;
         }
 
-        private static Func<object> Counterpart(Type type, Type expectedBase, Type activeType, Type marker)
+        private static void EnsureInjected(Type type)
         {
-            if (type == null) return null;
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp(type))
+            {
+                ClassInjector.RegisterTypeInIl2Cpp(type);
+            }
+        }
+
+        private static Type FindMarkerInterface(Type effectType)
+        {
+            Type fallback = null;
+            foreach (Type candidate in effectType.GetInterfaces())
+            {
+                if (candidate == typeof(IHealthEffect) || !typeof(IHealthEffect).IsAssignableFrom(candidate))
+                {
+                    continue;
+                }
+
+                // Prefer an interface declared by the mod itself
+                if (candidate.Assembly == effectType.Assembly)
+                {
+                    return candidate;
+                }
+
+                fallback ??= candidate;
+            }
+
+            return fallback;
+        }
+
+        private static Il2CppSystem.Func<Il2CppSystem.Object> CreateFactory<T>() where T : ActiveHealthController.Effect
+        {
+            return DelegateSupport.ConvertDelegate<Il2CppSystem.Func<Il2CppSystem.Object>>(
+                new Func<Il2CppSystem.Object>(CreateInjected<T>));
+        }
+
+        private static Il2CppSystem.Func<Il2CppSystem.Object> CreateFactory(Type type)
+        {
+            return DelegateSupport.ConvertDelegate<Il2CppSystem.Func<Il2CppSystem.Object>>(
+                new Func<Il2CppSystem.Object>(() => (Il2CppSystem.Object)CreateInjected(type)));
+        }
+
+        /// <summary>
+        /// Create an object whose IL2CPP class is the injected type
+        /// </summary>
+        private static T CreateInjected<T>() where T : ActiveHealthController.Effect
+        {
+            return (T)CreateInjected(typeof(T));
+        }
+
+        private static object CreateInjected(Type type)
+        {
+            nint classPointer = Il2CppClassPointerStore.GetNativeClassPointer(type);
+            if (classPointer == IntPtr.Zero)
+            {
+                throw new InvalidOperationException($"'{type.FullName}' is not registered in IL2CPP.");
+            }
+
+            // Run the constructor ClassInjector registered for the injected class
+            nint pointer = IL2CPP.il2cpp_object_new(classPointer);
+            IL2CPP.il2cpp_runtime_object_init(pointer);
+
+            MethodInfo get = typeof(Il2CppObjectPool).GetMethod(nameof(Il2CppObjectPool.Get), BindingFlags.Public | BindingFlags.Static)
+                .MakeGenericMethod(type);
+            return get.Invoke(null, new object[] { pointer });
+        }
+
+        private static void ValidateCounterpart(Type type, Type expectedBase, Type activeType, Type marker)
+        {
+            if (type == null) return;
             if (type.IsAbstract || !expectedBase.IsAssignableFrom(type) || type.GetConstructor(Type.EmptyTypes) == null || type.Name != activeType.Name
-                || !marker.IsAssignableFrom(type) || HealthHelper.ExtractEffectInterface((IHealthEffect)Activator.CreateInstance(type)) != marker)
+                || !marker.IsAssignableFrom(type))
             {
                 throw new ArgumentException(
                     $"Counterpart '{type.FullName}' must derive {expectedBase.FullName}, have a public empty constructor, and use '{activeType.Name}' and its marker interface.");
             }
-
-            return () => Activator.CreateInstance(type);
         }
 
         public static List<EffectRegistration> RegisterEffectsFrom(Assembly assembly, Func<Type, EffectOptions> optionsFactory = null)
@@ -256,11 +424,12 @@ namespace EFTEffectManager
                     ApplyEffectSkillBonuses(effect);
                 }
 
-                // Effects restored with the profile are not "new" - don't announce them.
+                // Effects restored with the profile are not "new"
                 EffectSeverityHud.MarkExisting(existingEffects);
 
                 RefreshPenalties(player);
-                //Log.LogInfo("EFTEffectManager: raid session started.");
+                
+                Log.LogInfo("EFTEffectManager: raid session started.");
             }
             catch (Exception e)
             {
@@ -291,6 +460,7 @@ namespace EFTEffectManager
             try
             {
                 MovementSpeedPenalties.Reset();
+                ErgonomicsPenalties.Reset();
             }
             catch (Exception e)
             {
@@ -562,6 +732,7 @@ namespace EFTEffectManager
             try
             {
                 MovementSpeedPenalties.Apply(player);
+                ErgonomicsPenalties.Apply(player);
                 float penalty = ErgonomicsPenalties.TotalFor(player);
 
                 if (_lastErgonomicsPenalty != penalty)
@@ -581,7 +752,29 @@ namespace EFTEffectManager
         public static bool IsLocalController(IHealthController controller) => controller is PlayerHealthController;
         public static bool IsRaidPlayer(Player player) => player != null && ReferenceEquals(player, RaidPlayer);
 
-        public static bool IsRaidController(IHealthController controller) => controller != null && RaidPlayer != null && ReferenceEquals(controller, RaidPlayer.HealthController);
+        public static bool IsRaidController(IHealthController controller)
+        {
+            Player raidPlayer = RaidPlayer;
+            if (controller == null || raidPlayer == null)
+            {
+                return false;
+            }
+
+            IHealthController current = raidPlayer.HealthController;
+            if (ReferenceEquals(controller, current))
+            {
+                return true;
+            }
+
+            try
+            {
+                return current != null && controller.Pointer == current.Pointer;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         public static bool IsLimb(EBodyPart part) => IsLeg(part) || IsArm(part);
 
@@ -592,8 +785,14 @@ namespace EFTEffectManager
         internal static bool TryGetRegistration(IHealthEffect effect, out EffectRegistration registration)
         {
             registration = null;
+            if (effect == null)
+            {
+                return false;
+            }
 
-            return effect != null && Registrations.TryGetValue(effect.GetType(), out registration);
+            Type effectType = Il2CppTypeBridge.ToManagedInstance(effect) ?? effect.GetType();
+            return Registrations.TryGetValue(effectType, out registration)
+                   || CounterpartRegistrations.TryGetValue(effectType, out registration);
         }
 
         /// <summary>
@@ -614,7 +813,17 @@ namespace EFTEffectManager
             return TooltipOptions.TryGetValue(type.Name, out options) ? options : null;
         }
 
-        /// <summary>Wraps text in a TextMeshPro color tag (used by names and descriptions).</summary>
+        /// <summary>
+        /// Same as <see cref="FindOptions(Type)"/> for a native effect type
+        /// </summary>
+        internal static EffectOptions FindOptions(Il2CppSystem.Type type)
+        {
+            return FindOptions(Il2CppTypeBridge.ToManaged(type));
+        }
+
+        /// <summary>
+        /// Wraps text in a TextMeshPro color tag
+        /// </summary>
         internal static string Colorize(string text, UnityEngine.Color color)
         {
             if (string.IsNullOrEmpty(text))
@@ -638,10 +847,10 @@ namespace EFTEffectManager
 
             if (!TryGetRegistration(effect, out EffectRegistration registration))
             {
-                // Offline / network counterparts are separate types - match them through their marker interface!!
+                // Offline / network counterparts are separate types - match them through their native type.
                 foreach (EffectRegistration candidate in Registrations.Values)
                 {
-                    if (candidate.InterfaceType == effect.Type)
+                    if (candidate.NativeType != null && Il2CppTypeBridge.SameType(candidate.NativeType, effect.Type))
                     {
                         registration = candidate;
                         break;
@@ -661,9 +870,12 @@ namespace EFTEffectManager
             }
 
             // EFT stores the caller's list directly. Keep our row private to this description.
-            description.Buffs = description.Buffs == null ? new List<SimpleBuffDescription>() : new List<SimpleBuffDescription>(description.Buffs);
+            Il2CppSystem.Collections.Generic.List<SimpleBuffDescription> buffs = description.Buffs;
+            description.Buffs = buffs == null
+                ? new Il2CppSystem.Collections.Generic.List<SimpleBuffDescription>()
+                : new Il2CppSystem.Collections.Generic.List<SimpleBuffDescription>(buffs);
 
-            description.Buffs.Add(new EffectTip(effect, options));
+            description.Buffs.Add(EffectTip.Create(effect, options));
         }
 
         internal static void Trace(string message)

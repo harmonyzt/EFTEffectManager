@@ -34,7 +34,7 @@ namespace EFTEffectManager
         /// </summary>
         public static bool Announce(IHealthEffect effect, EffectSeverity severity, bool slide = true)
         {
-            return Announce(effect?.Type, severity, slide);
+            return Announce(Il2CppTypeBridge.ToManaged(effect?.Type), severity, slide);
         }
 
         /// <summary>
@@ -78,7 +78,7 @@ namespace EFTEffectManager
         /// </summary>
         public static bool StartLoop(IHealthEffect effect, bool slide = true)
         {
-            return StartLoop(effect?.Type, slide);
+            return StartLoop(Il2CppTypeBridge.ToManaged(effect?.Type), slide);
         }
 
         /// <summary>See <see cref="StartLoop(IHealthEffect, bool)"/>.</summary>
@@ -113,7 +113,7 @@ namespace EFTEffectManager
         /// </summary>
         public static void StopLoop(IHealthEffect effect)
         {
-            StopLoop(effect?.Type);
+            StopLoop(Il2CppTypeBridge.ToManaged(effect?.Type));
         }
 
         /// <summary>See <see cref="StopLoop(IHealthEffect)"/>.</summary>
@@ -175,7 +175,8 @@ namespace EFTEffectManager
 
             foreach (IHealthEffect effect in player.HealthController.GetAllEffects())
             {
-                if (effect != null && !ReferenceEquals(effect, removed) && effect.Type == removed.Type && effect.Active)
+                if (effect != null && !Il2CppTypeBridge.SameInstance(effect, removed)
+                    && Il2CppTypeBridge.SameType(effect.Type, removed.Type) && effect.Active)
                 {
                     return true;
                 }
@@ -189,7 +190,7 @@ namespace EFTEffectManager
             if (effect != null)
             {
                 // A new effect (including a refreshed/re-added one) can be announced again
-                Announced.Remove(effect.Type);
+                Announced.Remove(Il2CppTypeBridge.ToManaged(effect.Type));
             }
         }
 
@@ -197,12 +198,14 @@ namespace EFTEffectManager
         {
             if (effect != null)
             {
-                Announced.Remove(effect.Type);
-                Pending.Remove(effect.Type);
+                Type type = Il2CppTypeBridge.ToManaged(effect.Type);
+
+                Announced.Remove(type);
+                Pending.Remove(type);
 
                 if (!IsOnAnotherBodyPart(effect))
                 {
-                    Loops.Remove(effect.Type);
+                    Loops.Remove(type);
                 }
             }
         }
@@ -218,7 +221,7 @@ namespace EFTEffectManager
             {
                 if (effect != null)
                 {
-                    Announced.Add(effect.Type);
+                    Announced.Add(Il2CppTypeBridge.ToManaged(effect.Type));
                 }
             }
         }
@@ -346,8 +349,9 @@ namespace EFTEffectManager
                     continue;
                 }
 
-                EffectOptions options = EffectsManager.FindOptions(effect.Type);
-                if (options?.Severity == EffectSeverity.Critical || Loops.ContainsKey(effect.Type))
+                Type type = Il2CppTypeBridge.ToManaged(effect.Type);
+                EffectOptions options = EffectsManager.FindOptions(type);
+                if (options?.Severity == EffectSeverity.Critical || Loops.ContainsKey(type))
                 {
                     return true;
                 }

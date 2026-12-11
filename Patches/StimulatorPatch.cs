@@ -100,6 +100,7 @@ namespace EFTEffectManager.Patches
             }
         }
 
+        // compare pointers because interop may wrap the same native object in different managed wrappers
         private static Exception Finalizer(Exception __exception, StimState __state)
         {
             Restore(__state);
@@ -114,7 +115,9 @@ namespace EFTEffectManager.Patches
         {
             private static void Postfix(BaseHealthController<ActiveHealthController.Effect> __instance, IStimulatorBuff buff, bool isUpdateCall)
             {
-                if (!isUpdateCall && _current != null && ReferenceEquals(_current.Controller, __instance) && ReferenceEquals(_current.Buff, buff))
+                if (!isUpdateCall && _current != null
+                    && Il2CppTypeBridge.SameInstance(_current.Controller, __instance)
+                    && Il2CppTypeBridge.SameInstance(_current.Buff, buff))
                 {
                     _current.Accepted = true;
                 }

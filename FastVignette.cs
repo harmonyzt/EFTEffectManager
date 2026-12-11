@@ -214,7 +214,7 @@ namespace EFTEffectManager
 
         internal static FastVignetteInstance Create(FastVignetteOptions options)
         {
-            GameObject root = new GameObject("EFTEffectManager_FastVignette", typeof(Canvas), typeof(CanvasScaler));
+            GameObject root = new GameObject("EFTEffectManager_FastVignette", Il2CppTypeBridge.Components(typeof(Canvas), typeof(CanvasScaler)));
             root.layer = 5;
             DontDestroyOnLoad(root);
 
@@ -226,7 +226,7 @@ namespace EFTEffectManager
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
             scaler.scaleFactor = 1f;
 
-            GameObject imageObject = new GameObject("Vignette", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            GameObject imageObject = new GameObject("Vignette", Il2CppTypeBridge.Components(typeof(RectTransform), typeof(CanvasRenderer), typeof(Image)));
             imageObject.transform.SetParent(root.transform, false);
             imageObject.layer = 5;
 

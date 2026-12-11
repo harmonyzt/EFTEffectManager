@@ -168,7 +168,7 @@ namespace EFTEffectManager
 
             if (_beam == null)
             {
-                var beamObject = new GameObject("EFTEffectManager_SeverityBeam", typeof(RectTransform))
+                var beamObject = new GameObject("EFTEffectManager_SeverityBeam", Il2CppTypeBridge.Components(typeof(RectTransform)))
                 {
                     hideFlags = HideFlags.HideAndDontSave
                 };

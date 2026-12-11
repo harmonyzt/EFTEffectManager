@@ -13,7 +13,7 @@ namespace EFTEffectManager.Patches
         {
             yield return AccessTools.Method(typeof(ActiveHealthController), nameof(ActiveHealthController.Store), new[] { typeof(Profile.HealthInfo) });
             yield return AccessTools.Method(typeof(ActiveHealthController), nameof(ActiveHealthController.Store),
-                new[] { typeof(GlobalConfiguration.TransitGlobalSettings), typeof(Profile.HealthInfo) });
+                new[] { typeof(TransitGlobalSettings), typeof(Profile.HealthInfo) });
             yield return AccessTools.Method(typeof(OfflineHealthController), nameof(OfflineHealthController.Store), new[] { typeof(Profile.HealthInfo) });
         }
 

@@ -14,17 +14,24 @@ namespace EFTEffectManager
         public Type InterfaceType { get; }
         public EffectOptions Options { get; }
 
+        /// <summary>
+        /// Native type used by the game effect name and icon tables
+        /// </summary>
+        internal Il2CppSystem.Type NativeType { get; }
+
         private readonly Func<ActiveHealthController, EBodyPart, IHealthEffect> _add;
         private readonly Action<ActiveHealthController, EBodyPart> _remove;
         private readonly Func<ActiveHealthController, EBodyPart, IHealthEffect> _find;
         private readonly Func<ActiveHealthController, EBodyPart, IHealthEffect> _findExisting;
 
-        internal EffectRegistration(Type effectType, Type interfaceType, EffectOptions options, Func<ActiveHealthController, EBodyPart, IHealthEffect> add,
+        internal EffectRegistration(Type effectType, Type interfaceType, Il2CppSystem.Type nativeType, EffectOptions options,
+            Func<ActiveHealthController, EBodyPart, IHealthEffect> add,
             Action<ActiveHealthController, EBodyPart> remove, Func<ActiveHealthController, EBodyPart, IHealthEffect> find,
             Func<ActiveHealthController, EBodyPart, IHealthEffect> findExisting)
         {
             EffectType = effectType;
             InterfaceType = interfaceType;
+            NativeType = nativeType;
             Options = options;
             _add = add;
             _remove = remove;

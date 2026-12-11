@@ -52,8 +52,11 @@ namespace EFTEffectManager.Patches
                 float distance = Vector3.Distance(from + t * direction, listener);
                 Ammo ammo = info.Ammo;
                 float initialSpeed = ammo != null ? ammo.InitialSpeed : 0f;
+                
+                // info.Delay was dropped here
+                float delay = Vector3.Distance(from, listener) / 340.29f;
 
-                EffectsManager.NotifyBulletWhizz(new WhizzInfo(from, direction, listener, distance, ammo, initialSpeed, info.Delay));
+                EffectsManager.NotifyBulletWhizz(new WhizzInfo(from, direction, listener, distance, ammo, initialSpeed, delay));
             }
             catch (Exception e)
             {

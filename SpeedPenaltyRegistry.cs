@@ -142,7 +142,7 @@ namespace EFTEffectManager
             }
 
             // Call directly to unmark speed limit dirty and refresh the limit
-            context.method_4();
+            context.UpdateSpeedLimit();
         }
 
         internal float FactorFor(MovementContext context) => context != null && ReferenceEquals(_localContext, context) ? _combinedFactor : 1f;
@@ -160,7 +160,7 @@ namespace EFTEffectManager
             }
 
             context.RemoveStateSpeedLimit(LimitCause);
-            context.method_4();
+            context.UpdateSpeedLimit();
         }
     }
 }

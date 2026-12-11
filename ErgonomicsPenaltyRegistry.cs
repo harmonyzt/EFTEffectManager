@@ -20,6 +20,8 @@ namespace EFTEffectManager
 
         private readonly List<Entry> _entries = new List<Entry>();
         private Entry[] _providers = Array.Empty<Entry>();
+        private Player _player;
+        private float _applied;
 
         public int Count => _entries.Count;
 
@@ -70,6 +72,74 @@ namespace EFTEffectManager
             _providers = _entries.ToArray();
             EffectsManager.RefreshPenalties(EffectsManager.RaidPlayer);
 
+            return true;
+        }
+
+        /// <summary>
+        /// Writes the current custom penalty into the player's <c>_ergonomicsPenalty</c> field.
+        /// See <see cref="ReapplyAfterRebuild(Player)"/>.
+        /// </summary>
+        internal void Apply(Player player)
+        {
+            if (!EffectsManager.IsRaidPlayer(player))
+            {
+                return;
+            }
+
+            if (!ReferenceEquals(player, _player))
+            {
+                _player = player;
+                _applied = 0f;
+            }
+
+            SetApplied(player, TotalFor(player));
+        }
+
+        /// <summary>
+        /// Returns true when the custom penalty changed the field
+        /// </summary>
+        internal bool ReapplyAfterRebuild(Player player)
+        {
+            if (!EffectsManager.IsRaidPlayer(player))
+            {
+                return false;
+            }
+
+            if (!ReferenceEquals(player, _player))
+            {
+                _player = player;
+                _applied = 0f;
+            }
+
+            // so nothing of ours is in it?
+            _applied = 0f;
+            return SetApplied(player, TotalFor(player));
+        }
+
+        internal void Reset()
+        {
+            _player = null;
+            _applied = 0f;
+        }
+
+        private bool SetApplied(Player player, float target)
+        {
+            if (target == _applied)
+            {
+                return false;
+            }
+
+            try
+            {
+                player._ergonomicsPenalty += target - _applied;
+            }
+            catch (Exception e)
+            {
+                EffectsManager.Log.LogError($"EFTEffectManager: applying ergonomics penalty failed: {e}");
+                return false;
+            }
+
+            _applied = target;
             return true;
         }
 

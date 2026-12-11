@@ -45,7 +45,8 @@ namespace EFTEffectManager.Patches
         /// <summary>
         /// Add the description line to every custom effect tooltip
         /// </summary>
-        [HarmonyPatch(typeof(EffectDescription), MethodType.Constructor, new Type[] { typeof(IHealthEffect), typeof(bool), typeof(List<SimpleBuffDescription>) })]
+        [HarmonyPatch(typeof(EffectDescription), MethodType.Constructor,
+            new Type[] { typeof(IHealthEffect), typeof(bool), typeof(Il2CppSystem.Collections.Generic.List<SimpleBuffDescription>) })]
         public static class EffectDescriptionTipPatch
         {
             private static void Postfix(EffectDescription __instance, IHealthEffect effect)
@@ -54,10 +55,11 @@ namespace EFTEffectManager.Patches
             }
         }
 
-        [HarmonyPatch(typeof(EffectDescription), nameof(EffectDescription.Replace), new Type[] { typeof(List<SimpleBuffDescription>) })]
+        [HarmonyPatch(typeof(EffectDescription), nameof(EffectDescription.Replace),
+            new Type[] { typeof(Il2CppSystem.Collections.Generic.List<SimpleBuffDescription>) })]
         public static class ReplaceBuffsPatch
         {
-            private static void Prefix(EffectDescription __instance, ref List<SimpleBuffDescription> __0)
+            private static void Prefix(EffectDescription __instance, ref Il2CppSystem.Collections.Generic.List<SimpleBuffDescription> __0)
             {
                 EffectTip tip = __instance.Buffs?.OfType<EffectTip>().FirstOrDefault();
                 if (tip == null || __0 == null)
@@ -66,9 +68,15 @@ namespace EFTEffectManager.Patches
                 }
 
                 // Replace clears the old list before notifying the icon.
-                var replacement = new List<SimpleBuffDescription>(__0);
+                var replacement = new Il2CppSystem.Collections.Generic.List<SimpleBuffDescription>();
+                foreach (SimpleBuffDescription buff in __0)
+                {
+                    if (!(buff is EffectTip))
+                    {
+                        replacement.Add(buff);
+                    }
+                }
 
-                replacement.RemoveAll(buff => buff is EffectTip);
                 replacement.Add(tip);
 
                 __0 = replacement;

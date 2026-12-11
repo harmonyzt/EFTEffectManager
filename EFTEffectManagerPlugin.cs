@@ -1,14 +1,15 @@
 using BepInEx;
+using BepInEx.Unity.IL2CPP;
 
 namespace EFTEffectManager
 {
     [BepInPlugin(Guid, "EFTEffectManager", Version)]
-    public sealed class EFTEffectManagerPlugin : BaseUnityPlugin
+    public sealed class EFTEffectManagerPlugin : BasePlugin
     {
         internal const string Guid = "com.eft.effectmanager";
-        internal const string Version = "1.2.0";
+        internal const string Version = "2.0.0";
 
-        private void Awake()
+        public override void Load()
         {
             EffectsManager.Init();
         }

@@ -1,54 +1,66 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection.Emit;
 using EFT.HealthSystem;
 using HarmonyLib;
+using UnityEngine;
 
 namespace EFTEffectManager.Patches
 {
-    [HarmonyPatch(typeof(ActiveHealthController.Effect), nameof(ActiveHealthController.Effect.ManualUpdate))]
+    // Drive the rate effects from ManualEffectUpdate
     internal static class RatePatches
     {
-        [HarmonyTranspiler]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-        {
-            var codes = new List<CodeInstruction>(instructions);
-            var original = AccessTools.Method(typeof(ActiveHealthController.Effect), nameof(ActiveHealthController.Effect.RegularUpdate));
-            var replacement = AccessTools.Method(typeof(RatePatches), nameof(Update));
-            int matches = 0;
+        [ThreadStatic] private static int _frame;
+        [ThreadStatic] private static HashSet<nint> _ticked;
 
-            foreach (var code in codes)
-            {
-                if (!code.Calls(original))
-                {
-                    continue;
-                }
-
-                code.opcode = OpCodes.Call;
-                code.operand = replacement;
-
-                matches++;
-            }
-
-            if (matches != 1)
-            {
-                throw new InvalidOperationException($"Expected one Effect.RegularUpdate call, found {matches}.");
-            }
-
-            return codes;
-        }
-
-        // Use EFT and run before the final Started -> Residued transition.
-        // This also covers plugin overrides without patching their assemblies
         private static void Update(ActiveHealthController.Effect effect, float deltaTime)
         {
-            effect.RegularUpdate(deltaTime);
-            if (EffectsManager.TryGetRegistration(effect, out EffectRegistration registration))
+            if (effect == null || !ShouldTick(effect))
             {
-                EffectRateHelper.Apply(effect, registration.Options);
+                return;
             }
 
-            EffectRateHelper.Tick(effect, deltaTime);
+            try
+            {
+                if (!EffectsManager.TryGetRegistration(effect, out EffectRegistration registration))
+                {
+                    return;
+                }
+
+                EffectRateHelper.Apply(effect, registration.Options);
+                EffectRateHelper.Tick(effect, deltaTime);
+            }
+            catch (Exception e)
+            {
+                EffectsManager.Log.LogError($"EFTEffectManager: rate update for '{effect.GetType().Name}' failed: {e}");
+            }
+        }
+
+        // This may run twice a frame, so we do this
+        private static bool ShouldTick(ActiveHealthController.Effect effect)
+        {
+            int frame = Time.frameCount;
+            if (frame != _frame)
+            {
+                _frame = frame;
+                _ticked ??= new HashSet<nint>();
+                _ticked.Clear();
+            }
+
+            return _ticked.Add(effect.Pointer);
+        }
+
+        [HarmonyPatch(typeof(ActiveHealthController), nameof(ActiveHealthController.ManualEffectUpdate))]
+        private static class BaseController
+        {
+            [HarmonyPrefix]
+            private static void Prefix(ActiveHealthController.Effect effect, float deltaTime) => Update(effect, deltaTime);
+        }
+
+        [HarmonyPatch(typeof(PlayerHealthController), nameof(PlayerHealthController.ManualEffectUpdate))]
+        private static class PlayerController
+        {
+            [HarmonyPrefix]
+            private static void Prefix(ActiveHealthController.Effect effect, float deltaTime) => Update(effect, deltaTime);
         }
     }
 }

@@ -1,8 +1,9 @@
 using System;
-using Diz.Binding;
 using EFT.HealthSystem;
 using EFT.UI;
 using HarmonyLib;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes;
 
 namespace EFTEffectManager.Patches
 {
@@ -12,38 +13,43 @@ namespace EFTEffectManager.Patches
     internal static class SeverityHudPatch
     {
         [HarmonyPatch(typeof(StackedEffectIcon), nameof(StackedEffectIcon.Show),
-            new Type[] { typeof(Counted<EffectDescription>), typeof(Func<EffectDescription, bool>), typeof(bool) })]
+            new Type[] { typeof(EffectDescription), typeof(int), typeof(Il2CppSystem.Func<EffectDescription, bool>), typeof(bool) })]
         public static class StackedEffectIconShowPatch
         {
-            private static void Postfix(StackedEffectIcon __instance, Counted<EffectDescription> variation)
+            private static void Postfix(StackedEffectIcon __instance, EffectDescription variation)
             {
-                EffectDescription description = variation.Value;
-                if (description?.Type == null)
+                if (variation?.Type == null)
                 {
                     return;
                 }
 
-                EffectSeverityHud.RegisterIcon(description.Type, __instance);
+                Type effectType = Il2CppTypeBridge.ToManaged(variation.Type);
+                if (effectType == null)
+                {
+                    return;
+                }
 
-                if (EffectSeverityHud.TryPlayLoop(description.Type, __instance))
+                EffectSeverityHud.RegisterIcon(effectType, __instance);
+
+                if (EffectSeverityHud.TryPlayLoop(effectType, __instance))
                 {
                     return;
                 }
 
                 // An explicit request wins
-                if (EffectSeverityHud.TryTakePending(description.Type, out EffectSeverity pendingSeverity, out bool pendingSlide))
+                if (EffectSeverityHud.TryTakePending(effectType, out EffectSeverity pendingSeverity, out bool pendingSlide))
                 {
                     EffectSeverityPulse.Play(__instance, pendingSeverity, pendingSlide);
                     return;
                 }
 
-                EffectOptions options = EffectsManager.FindOptions(description.Type);
+                EffectOptions options = EffectsManager.FindOptions(effectType);
                 if (options == null || options.Severity == EffectSeverity.None)
                 {
                     return;
                 }
 
-                if (!EffectSeverityHud.ShouldAnnounce(description.Type))
+                if (!EffectSeverityHud.ShouldAnnounce(effectType))
                 {
                     return;
                 }
@@ -71,21 +77,49 @@ namespace EFTEffectManager.Patches
             }
         }
 
-        [HarmonyPatch(typeof(CharacterHealthPanel), nameof(CharacterHealthPanel.HealthEffectStartedHandler))]
-        public static class CharacterHealthPanelStartedPatch
+        private static void Postfix(CharacterHealthPanel __instance, object effect)
         {
-            private static void Postfix(CharacterHealthPanel __instance, IHealthEffect effect)
-            {
-                EffectSeverityHud.RememberPanel(__instance);
+            EffectSeverityHud.RememberPanel(__instance);
 
-                EffectOptions options = EffectsManager.FindOptions(effect?.Type);
-                if (options == null || options.Severity == EffectSeverity.None)
+            if (effect == null) return;
+
+            Type managedType = null;
+
+            if (effect is Il2CppObjectBase il2cppObj && il2cppObj.Pointer != IntPtr.Zero)
+            {
+                try
                 {
+                    IntPtr klass = IL2CPP.il2cpp_object_get_class(il2cppObj.Pointer);
+                    if (klass == IntPtr.Zero) return;
+                    
+                    IntPtr typePtr = IL2CPP.il2cpp_class_get_type(klass);
+                    if (typePtr == IntPtr.Zero) return;
+                    
+                    var il2cppType = Il2CppSystem.Type.internal_from_handle(typePtr);
+                    if (il2cppType != null)
+                    {
+                        managedType = Il2CppTypeBridge.ToManaged(il2cppType);
+                    }
+                }
+                catch
+                {
+                    // Skip if resolution fails
                     return;
                 }
-
-                EffectSeverityHud.ShowPanel(__instance, options.Severity);
             }
+            else
+            {
+                return;
+            }
+
+            // 4. Proceed with your original logic
+            EffectOptions options = EffectsManager.FindOptions(managedType);
+            if (options == null || options.Severity == EffectSeverity.None)
+            {
+                return;
+            }
+
+            EffectSeverityHud.ShowPanel(__instance, options.Severity);
         }
 
         [HarmonyPatch(typeof(CharacterHealthPanel), nameof(CharacterHealthPanel.AnyCriticalEffects), MethodType.Getter)]

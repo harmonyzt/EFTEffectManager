@@ -11,18 +11,15 @@ namespace EFTEffectManager
     /// </summary>
     public static class IconStore
     {
-        private static readonly Dictionary<Type, Func<Sprite>> Pending = new Dictionary<Type, Func<Sprite>>();
+        private static readonly Dictionary<Il2CppSystem.Type, Func<Sprite>> Pending = new Dictionary<Il2CppSystem.Type, Func<Sprite>>();
 
         /// <summary>Table captured from EffectSprites.OnAfterDeserialize.</summary>
-        private static Dictionary<Type, Sprite> _table;
-
-        private static FieldInfo _hardSettingsInstanceField;
-        private static bool _hardSettingsFieldResolved;
+        private static Il2CppSystem.Collections.Generic.Dictionary<Il2CppSystem.Type, Sprite> _table;
 
         /// <summary>Number of icon registrations still waiting for the game icon table.</summary>
         public static int PendingCount => Pending.Count;
 
-        internal static void Enqueue(Type interfaceType, EffectOptions options, Assembly hostAssembly)
+        internal static void Enqueue(Il2CppSystem.Type nativeType, EffectOptions options, Assembly hostAssembly)
         {
             Func<Sprite> factory;
             if (options.IconSprite != null)
@@ -41,7 +38,12 @@ namespace EFTEffectManager
                 return;
             }
 
-            Pending[interfaceType] = factory;
+            if (nativeType == null)
+            {
+                return;
+            }
+
+            Pending[nativeType] = factory;
             Flush();
         }
 
@@ -53,14 +55,20 @@ namespace EFTEffectManager
                 return;
             }
 
-            Pending[interfaceType] = () => sprite;
+            Il2CppSystem.Type nativeType = Il2CppTypeBridge.ToIl2Cpp(interfaceType);
+            if (nativeType == null)
+            {
+                return;
+            }
+
+            Pending[nativeType] = () => sprite;
             Flush();
         }
 
         /// <summary>
         /// Remembers the icon table from the patched EffectSprites.OnAfterDeserialize
         /// </summary>
-        internal static void RememberTable(Dictionary<Type, Sprite> table)
+        internal static void RememberTable(Il2CppSystem.Collections.Generic.Dictionary<Il2CppSystem.Type, Sprite> table)
         {
             if (table != null)
             {
@@ -81,14 +89,14 @@ namespace EFTEffectManager
 
             try
             {
-                Dictionary<Type, Sprite> table = TryGetTable();
+                Il2CppSystem.Collections.Generic.Dictionary<Il2CppSystem.Type, Sprite> table = TryGetTable();
                 if (table == null)
                 {
                     return;
                 }
 
-                List<Type> completed = new List<Type>();
-                foreach (KeyValuePair<Type, Func<Sprite>> pair in Pending)
+                List<Il2CppSystem.Type> completed = new List<Il2CppSystem.Type>();
+                foreach (KeyValuePair<Il2CppSystem.Type, Func<Sprite>> pair in Pending)
                 {
                     Sprite sprite = null;
                     try
@@ -114,7 +122,7 @@ namespace EFTEffectManager
                     EffectsManager.Log.LogInfo($"EFTEffectManager: icon registered for {pair.Key.Name}.");
                 }
 
-                foreach (Type type in completed)
+                foreach (Il2CppSystem.Type type in completed)
                 {
                     Pending.Remove(type);
                 }
@@ -129,20 +137,15 @@ namespace EFTEffectManager
         /// Resolves the icon table WITHOUT touching the loading EFTHardSettings.Instance property
         /// Falls back to the table captured from EffectSprites.OnAfterDeserialize
         /// </summary>
-        private static Dictionary<Type, Sprite> TryGetTable()
+        private static Il2CppSystem.Collections.Generic.Dictionary<Il2CppSystem.Type, Sprite> TryGetTable()
         {
             try
             {
-                if (!_hardSettingsFieldResolved)
-                {
-                    _hardSettingsInstanceField = typeof(EFTHardSettings).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic);
-                    _hardSettingsFieldResolved = true;
-                }
-
-                EFTHardSettings loaded = _hardSettingsInstanceField?.GetValue(null) as EFTHardSettings;
+                // read field directly so we never trigger the loading EFTHardSettings.Instance
+                EFTHardSettings loaded = EFTHardSettings._instance;
                 if (loaded != null && loaded.StaticIcons != null && loaded.StaticIcons.EffectIcons != null)
                 {
-                    Dictionary<Type, Sprite> table = loaded.StaticIcons.EffectIcons.EffectIcons;
+                    Il2CppSystem.Collections.Generic.Dictionary<Il2CppSystem.Type, Sprite> table = loaded.StaticIcons.EffectIcons.EffectIcons;
 
                     if (table != null)
                     {

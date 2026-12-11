@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using EFT;
 using EFT.Ballistics;
 using EFT.HealthSystem;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 
 namespace EFTEffectManager
 {
@@ -595,9 +596,22 @@ namespace EFTEffectManager
 
             try
             {
-                Dictionary<string, EffectsSettings.StimulatorSettings.StimulatorBuffSettings[]> buffs = ActiveHealthController.Effect.EffectsSettings?.Stimulator?.Buffs;
+                Il2CppSystem.Collections.Generic.Dictionary<string, Il2CppReferenceArray<EffectsSettings.StimulatorSettings.StimulatorBuffSettings>> buffs
+                    = ActiveHealthController.Effect.EffectsSettings?.Stimulator?.Buffs;
 
-                return buffs != null && buffs.TryGetValue(buffsName, out EffectsSettings.StimulatorSettings.StimulatorBuffSettings[] settings) ? settings : null;
+                if (buffs == null || !buffs.TryGetValue(buffsName, out Il2CppReferenceArray<EffectsSettings.StimulatorSettings.StimulatorBuffSettings> settings)
+                                  || settings == null)
+                {
+                    return null;
+                }
+
+                var managed = new EffectsSettings.StimulatorSettings.StimulatorBuffSettings[settings.Length];
+                for (int i = 0; i < managed.Length; i++)
+                {
+                    managed[i] = settings[i];
+                }
+
+                return managed;
             }
             catch (Exception e)
             {

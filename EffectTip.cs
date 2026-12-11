@@ -1,20 +1,41 @@
 using System;
 using EFT.HealthSystem;
+using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 
 namespace EFTEffectManager
 {
     internal sealed class EffectTip : SimpleBuffDescription
     {
-        private readonly IHealthEffect _effect;
-        private readonly EffectOptions _options;
+        private IHealthEffect _effect;
+        private EffectOptions _options;
         private bool _providerErrorLogged;
-
-        // EffectIcon skips entries whose Text is null/empty so keep placeholder
-        internal EffectTip(IHealthEffect effect, EffectOptions options) : base(string.IsNullOrEmpty(options.Description) ? " " : options.Description)
+        
+        public EffectTip(IntPtr pointer) : base(pointer)
         {
-            _effect = effect;
-            _options = options;
+        }
+
+        internal static EffectTip Create(IHealthEffect effect, EffectOptions options)
+        {
+            if (!ClassInjector.IsTypeRegisteredInIl2Cpp<EffectTip>())
+            {
+                ClassInjector.RegisterTypeInIl2Cpp<EffectTip>();
+            }
+
+            var tip = new EffectTip(ClassInjector.DerivedConstructorPointer<EffectTip>());
+            ClassInjector.DerivedConstructorBody(tip);
+
+            // Fill the managed state first
+            tip._effect = effect;
+            tip._options = options;
+
+            // Match the native construction path for injected objects
+            ClassInjector.RunNativeBaseConstructor(tip);
+
+            // EffectIcon skips entries whose Text is null/empty so keep placeholder
+            tip.Text = string.IsNullOrEmpty(options.Description) ? " " : options.Description;
+
+            return tip;
         }
 
         public override string NameDisplay
