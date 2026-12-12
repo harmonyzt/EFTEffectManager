@@ -226,7 +226,7 @@ namespace EFTEffectManager
                     }
                 }, (controller, part) => controller.FindActiveEffect<T>(part), (controller, part) => controller.FindExistingEffect<T>(part));
 
-            // Our marker interface is a managed-only type, so it has no Il2CppSystem.Type of its own
+            // Our marker interface has no Il2CppSystem.Type here so pass type as is
             Il2CppTypeBridge.RegisterManaged(effectType, nativeType);
             Il2CppTypeBridge.RegisterIdentity(effectType, nativeType);
             Il2CppTypeBridge.RegisterMarker(iface, nativeType);
