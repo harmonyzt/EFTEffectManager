@@ -9,12 +9,10 @@ namespace EFTEffectManager.Patches
     {
         private static bool Prefix(IHealthEffect effect, ref Il2CppSystem.Type __result)
         {
-            if (effect != null
-                && EffectsManager.TryGetRegistration(effect, out EffectRegistration registration)
-                && registration.NativeType != null)
+            if (effect != null && EffectsManager.TryGetRegistration(effect, out EffectRegistration registration) && registration.NativeType != null)
             {
                 __result = registration.NativeType;
-                
+
                 return false;
             }
 

@@ -134,6 +134,10 @@
       <HintPath>$(SPTPath)\BepInEx\interop\UnityEngine.UIModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="RenderStack">
+      <HintPath>$(SPTPath)\BepInEx\interop\RenderStack.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(SkipPluginCopy)' != 'true'">

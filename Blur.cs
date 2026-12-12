@@ -225,7 +225,7 @@ namespace EFTEffectManager
         /// </summary>
         public static void Clear() => BlurInstance.Clear(fullScreen: true);
     }
-    
+
     internal sealed class BlurInstance : MonoBehaviour
     {
         private static readonly List<BlurInstance> Active = new List<BlurInstance>();
@@ -244,6 +244,7 @@ namespace EFTEffectManager
         private bool _destroyWhenInvisible;
         private bool _unscaledTime;
         private bool _alive = true;
+        private static bool _reportedRequest;
 
         internal static bool AnyActive => Active.Count > 0;
 
@@ -263,13 +264,7 @@ namespace EFTEffectManager
 
         internal Mesh Mesh { get; private set; }
 
-        internal Vector3[] Vertices { get; private set; }
-
-        internal Vector2[] Uv { get; private set; }
-
         internal Color[] Colors { get; private set; }
-
-        internal int[] Triangles { get; private set; }
 
         internal static BlurInstance Create(BlurOptions options, bool fullScreen)
         {
@@ -281,7 +276,23 @@ namespace EFTEffectManager
             return instance;
         }
 
-        internal static void RenderAll(RenderTexture image) => BlurRenderer.Render(image, Active);
+        internal static IReadOnlyList<BlurInstance> ActiveBlurs => Active;
+
+        internal static bool AnyVisible
+        {
+            get
+            {
+                foreach (BlurInstance blur in Active)
+                {
+                    if (blur.IsVisible)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
 
         private void Initialize(BlurOptions options, bool fullScreen)
         {
@@ -301,14 +312,18 @@ namespace EFTEffectManager
                 _manual = true;
             }
 
-            Mesh = BlurMesh.Create(out Vector3[] vertices, out Vector2[] uvs, out int[] triangles);
-            Vertices = vertices;
-            Uv = uvs;
-            Triangles = triangles;
-            Colors = new Color[vertices.Length];
+            Mesh = BlurMesh.Create(out int vertexCount);
+            Colors = new Color[vertexCount];
             ApplyMeshColors();
 
             Active.Add(this);
+
+            if (!_reportedRequest)
+            {
+                _reportedRequest = true;
+
+                // EffectsManager.Log.LogInfo("EFTEffectManager: a blur effect was created.");
+            }
         }
 
         private void Update()
