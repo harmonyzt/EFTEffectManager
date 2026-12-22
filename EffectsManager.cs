@@ -785,6 +785,48 @@ namespace EFTEffectManager
         }
 
         /// <summary>
+        /// Removes every non-persistent custom effect on all effects being paused
+        /// </summary>
+        internal static void RemoveCustomEffectsOnPause<TEffect>(BaseHealthController<TEffect> controller) where TEffect : class, IHealthEffect
+        {
+            if (controller == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var effects = controller.Effects;
+                for (int i = effects.Count - 1; i >= 0; i--)
+                {
+                    TEffect effect = effects[i];
+                    if (effect == null || !TryGetRegistration(effect, out EffectRegistration registration) || registration.Options.PersistAcrossRaids)
+                    {
+                        continue;
+                    }
+
+                    switch (effect)
+                    {
+                        case ActiveHealthController.Effect active:
+                            active.ForceRemove();
+                            break;
+                        case NetworkHealthController.Effect network:
+                            network.ForceRemove();
+                            break;
+                        default:
+                            continue;
+                    }
+
+                    Trace($"pause-removed {registration.EffectType.Name} on {effect.BodyPart}");
+                }
+            }
+            catch (Exception e)
+            {
+                Log.LogError($"EFTEffectManager: pause cleanup failed: {e}");
+            }
+        }
+
+        /// <summary>
         /// Find the options of a registered effect through its marker interface
         /// </summary>
         internal static EffectOptions FindOptions(Type type)

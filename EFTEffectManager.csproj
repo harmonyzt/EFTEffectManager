@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <Nullable>disable</Nullable>
-    <Authors>SPT</Authors>
+    <Authors>harmony</Authors>
     <AssemblyVersion>2.0.0</AssemblyVersion>
     <FileVersion>$(AssemblyVersion)</FileVersion>
     <InformationalVersion>$(AssemblyVersion)</InformationalVersion>
