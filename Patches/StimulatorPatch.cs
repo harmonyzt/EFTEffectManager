@@ -23,6 +23,7 @@ namespace EFTEffectManager.Patches
             public EffectBefore[] Before;
             public StimState Previous;
             public bool Accepted;
+            public bool Listening;
         }
 
         [ThreadStatic] private static StimState _current;
@@ -53,6 +54,8 @@ namespace EFTEffectManager.Patches
             };
 
             _current = __state;
+            __state.Controller.add_StimulatorBuffActivationEvent(OnActivation);
+            __state.Listening = true;
         }
 
         private static void Postfix(bool activate, StimState __state)
@@ -94,7 +97,18 @@ namespace EFTEffectManager.Patches
 
         private static void Restore(StimState state)
         {
-            if (state != null && ReferenceEquals(_current, state))
+            if (state == null)
+            {
+                return;
+            }
+
+            if (state.Listening)
+            {
+                state.Listening = false;
+                state.Controller.remove_StimulatorBuffActivationEvent(OnActivation);
+            }
+
+            if (ReferenceEquals(_current, state))
             {
                 _current = state.Previous;
             }
@@ -110,15 +124,18 @@ namespace EFTEffectManager.Patches
 
         // Chance and immunity failures return before this activation notification.
         // One-shot buffs can reach it with Active=false, so Active alone cannot prove acceptance
-        [HarmonyPatch(typeof(BaseHealthController<ActiveHealthController.Effect>), nameof(BaseHealthController<ActiveHealthController.Effect>.StimulatorBuffEventCall))]
-        private static class AcceptedBuff
+        // StimulatorBuffEventCall raises this event, but is inlined into its callers, so a patch on it never runs
+        private static Il2CppSystem.Action<IStimulatorBuff> _onActivation;
+
+        // One converted delegate for add and remove, so the remove finds it
+        private static Il2CppSystem.Action<IStimulatorBuff> OnActivation =>
+            _onActivation ??= (Il2CppSystem.Action<IStimulatorBuff>)(Action<IStimulatorBuff>)Activated;
+
+        private static void Activated(IStimulatorBuff buff)
         {
-            private static void Postfix(BaseHealthController<ActiveHealthController.Effect> __instance, IStimulatorBuff buff, bool isUpdateCall)
+            if (_current != null && Il2CppTypeBridge.SameInstance(_current.Buff, buff))
             {
-                if (!isUpdateCall && _current != null && Il2CppTypeBridge.SameInstance(_current.Controller, __instance) && Il2CppTypeBridge.SameInstance(_current.Buff, buff))
-                {
-                    _current.Accepted = true;
-                }
+                _current.Accepted = true;
             }
         }
     }
