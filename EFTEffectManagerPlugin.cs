@@ -7,7 +7,7 @@ namespace EFTEffectManager
     public sealed class EFTEffectManagerPlugin : BasePlugin
     {
         internal const string Guid = "com.eft.effectmanager";
-        internal const string Version = "2.0.0";
+        internal const string Version = "2.0.1";
 
         public override void Load()
         {
