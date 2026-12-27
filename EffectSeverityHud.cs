@@ -13,6 +13,7 @@ namespace EFTEffectManager
         private static readonly Dictionary<Type, List<EffectIcon>> Icons = new Dictionary<Type, List<EffectIcon>>();
         private static readonly Dictionary<EffectIcon, Type> IconTypes = new Dictionary<EffectIcon, Type>();
         private static readonly Dictionary<Type, PendingAnnouncement> Pending = new Dictionary<Type, PendingAnnouncement>();
+        private static readonly Dictionary<Type, PlayingAnnouncement> Playing = new Dictionary<Type, PlayingAnnouncement>();
         private static readonly Dictionary<Type, LoopState> Loops = new Dictionary<Type, LoopState>();
         private static CharacterHealthPanel _panel;
 
@@ -20,6 +21,13 @@ namespace EFTEffectManager
         {
             public EffectSeverity Severity;
             public bool Slide;
+        }
+
+        private struct PlayingAnnouncement
+        {
+            public EffectSeverity Severity;
+            public bool Slide;
+            public float StartTime;
         }
 
         private struct LoopState
@@ -90,6 +98,8 @@ namespace EFTEffectManager
             }
 
             Pending.Remove(effectInterfaceType);
+            Playing.Remove(effectInterfaceType);
+            
             Loops[effectInterfaceType] = new LoopState
             {
                 Slide = slide,
@@ -160,6 +170,39 @@ namespace EFTEffectManager
             return true;
         }
 
+        //Plays a single animation and remembers it for <see cref="TryResume"/>
+        internal static void PlayOnce(Type interfaceType, EffectIcon icon, EffectSeverity severity, bool slide)
+        {
+            float startTime = Time.unscaledTime;
+
+            Playing[interfaceType] = new PlayingAnnouncement
+            {
+                Severity = severity,
+                Slide = slide,
+                StartTime = startTime
+            };
+
+            EffectSeverityPulse.Play(icon, severity, slide, startTime);
+        }
+
+        // Continue the animation the old icon was playing
+        internal static bool TryResume(Type interfaceType, EffectIcon icon)
+        {
+            if (!Playing.TryGetValue(interfaceType, out PlayingAnnouncement playing))
+            {
+                return false;
+            }
+
+            if (Time.unscaledTime - playing.StartTime >= EffectSeverityPulse.DurationOf(playing.Severity))
+            {
+                Playing.Remove(interfaceType);
+                return false;
+            }
+
+            EffectSeverityPulse.Play(icon, playing.Severity, playing.Slide, playing.StartTime);
+            return true;
+        }
+
         private static bool IsLooping(Type interfaceType)
         {
             return Loops.ContainsKey(interfaceType) || EffectsManager.FindOptions(interfaceType)?.LoopsSeverity == true;
@@ -189,8 +232,11 @@ namespace EFTEffectManager
         {
             if (effect != null)
             {
+                Type type = Il2CppTypeBridge.ToManaged(effect.Type);
+
                 // A new effect (including a refreshed/re-added one) can be announced again
-                Announced.Remove(Il2CppTypeBridge.ToManaged(effect.Type));
+                Announced.Remove(type);
+                Playing.Remove(type);
             }
         }
 
@@ -202,6 +248,7 @@ namespace EFTEffectManager
 
                 Announced.Remove(type);
                 Pending.Remove(type);
+                Playing.Remove(type);
 
                 if (!IsOnAnotherBodyPart(effect))
                 {
@@ -232,6 +279,7 @@ namespace EFTEffectManager
             Icons.Clear();
             IconTypes.Clear();
             Pending.Clear();
+            Playing.Clear();
             Loops.Clear();
             _panel = null;
         }
@@ -377,7 +425,7 @@ namespace EFTEffectManager
                     continue;
                 }
 
-                EffectSeverityPulse.Play(icon, severity, slide);
+                PlayOnce(interfaceType, icon, severity, slide);
                 played = true;
             }
 

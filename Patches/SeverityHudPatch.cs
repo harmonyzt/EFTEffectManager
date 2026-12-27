@@ -12,13 +12,15 @@ namespace EFTEffectManager.Patches
     /// </summary>
     internal static class SeverityHudPatch
     {
-        [HarmonyPatch(typeof(StackedEffectIcon), nameof(StackedEffectIcon.Show),
-            new Type[] { typeof(EffectDescription), typeof(int), typeof(Il2CppSystem.Func<EffectDescription, bool>), typeof(bool) })]
-        public static class StackedEffectIconShowPatch
+        // IL2CPP inlines StackedEffectIcon.Show into the HUD panel, so patch the base method it calls
+        [HarmonyPatch(typeof(EffectIcon), nameof(EffectIcon.Show),
+            new Type[] { typeof(EffectDescription), typeof(SimpleTooltip), typeof(bool) })]
+        public static class EffectIconShowPatch
         {
-            private static void Postfix(StackedEffectIcon __instance, EffectDescription variation)
+            private static void Postfix(EffectIcon __instance, EffectDescription variation)
             {
-                if (variation?.Type == null)
+                // Only the HUD uses stacked icons, the inventory shares this method
+                if (variation?.Type == null || __instance?.TryCast<StackedEffectIcon>() == null)
                 {
                     return;
                 }
@@ -39,7 +41,12 @@ namespace EFTEffectManager.Patches
                 // An explicit request wins
                 if (EffectSeverityHud.TryTakePending(effectType, out EffectSeverity pendingSeverity, out bool pendingSlide))
                 {
-                    EffectSeverityPulse.Play(__instance, pendingSeverity, pendingSlide);
+                    EffectSeverityHud.PlayOnce(effectType, __instance, pendingSeverity, pendingSlide);
+                    return;
+                }
+
+                if (EffectSeverityHud.TryResume(effectType, __instance))
+                {
                     return;
                 }
 
@@ -54,7 +61,7 @@ namespace EFTEffectManager.Patches
                     return;
                 }
 
-                EffectSeverityPulse.Play(__instance, options.Severity, options.SeveritySlide);
+                EffectSeverityHud.PlayOnce(effectType, __instance, options.Severity, options.SeveritySlide);
             }
         }
 

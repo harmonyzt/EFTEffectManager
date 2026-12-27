@@ -8,10 +8,10 @@ namespace EFTEffectManager
     {
         private const float CriticalDuration = 1.4f;
         private const float MildDuration = 1.2f;
-        private const float JumpDistance = 12f;
-        private const float BeamWidth = 80f;
-        private const float BeamGap = 8f;
-        private const float BeamHeightScale = 1.9f;
+        private const float JumpDistance = 5f;
+        private const float BeamLength = 50f;
+        private const float BeamHeightScale = 0.9f;
+        private const float BeamFadeIn = 0.08f;
 
         private static readonly Color CriticalBeamColor = new Color(1f, 0.12f, 0.08f, 0f);
         private static readonly Color MildBeamColor = new Color(1f, 0.82f, 0.15f, 0f);
@@ -31,9 +31,14 @@ namespace EFTEffectManager
         private Image _beam;
         private RectTransform _beamRect;
 
-        internal static void Play(EffectIcon icon, EffectSeverity severity, bool slide)
+        internal static void Play(EffectIcon icon, EffectSeverity severity, bool slide, float startTime)
         {
-            Play(icon, severity, slide, false, Time.unscaledTime);
+            Play(icon, severity, slide, false, startTime);
+        }
+
+        internal static float DurationOf(EffectSeverity severity)
+        {
+            return severity == EffectSeverity.Critical ? CriticalDuration : MildDuration;
         }
 
         /// Repeat the critical animation until the icon goes away
@@ -80,7 +85,7 @@ namespace EFTEffectManager
             _slide = severity == EffectSeverity.Critical && slide;
             _loop = loop;
             _beamColor = severity == EffectSeverity.Critical ? CriticalBeamColor : MildBeamColor;
-            _duration = severity == EffectSeverity.Critical ? CriticalDuration : MildDuration;
+            _duration = DurationOf(severity);
             _startTime = startTime;
             _playing = true;
             enabled = true;
@@ -135,8 +140,53 @@ namespace EFTEffectManager
             color.a = BeamAlpha(t);
             _beam.color = color;
 
+            PlaceBeam();
+
             float grow = Mathf.Lerp(0.55f, 1.2f, EaseOutCubic(Mathf.Min(1f, t / 0.3f)));
-            _beamRect.localScale = new Vector3(grow, 1f, 1f);
+            Vector3 iconScale = _iconRect.localScale;
+            _beamRect.localScale = new Vector3(iconScale.x * grow, iconScale.y, 1f);
+        }
+        
+        private void PlaceBeam()
+        {
+            Rect visible = VisibleRect(_icon, _iconRect);
+            Vector3 center = Vector3.Scale(visible.center, _iconRect.localScale);
+
+            _beamRect.localPosition = _iconRect.localPosition + center;
+            _beamRect.sizeDelta = new Vector2(visible.width * 0.5f + BeamLength, visible.height * BeamHeightScale);
+        }
+        
+        private static Rect VisibleRect(Image icon, RectTransform iconRect)
+        {
+            Rect rect = iconRect.rect;
+            Sprite sprite = icon.sprite;
+            if (!icon.preserveAspect || sprite == null || rect.width <= 0f || rect.height <= 0f)
+            {
+                return rect;
+            }
+
+            Vector2 size = sprite.rect.size;
+            if (size.x <= 0f || size.y <= 0f)
+            {
+                return rect;
+            }
+
+            float aspect = size.x / size.y;
+            Vector2 pivot = iconRect.pivot;
+            if (aspect > rect.width / rect.height)
+            {
+                float height = rect.width / aspect;
+                rect.y += (rect.height - height) * pivot.y;
+                rect.height = height;
+            }
+            else
+            {
+                float width = rect.height * aspect;
+                rect.x += (rect.width - width) * pivot.x;
+                rect.width = width;
+            }
+
+            return rect;
         }
 
         private void Finish()
@@ -163,9 +213,6 @@ namespace EFTEffectManager
                 return;
             }
 
-            float iconHeight = Mathf.Max(14f, _iconRect.rect.height);
-            float beamHeight = iconHeight * BeamHeightScale;
-
             if (_beam == null)
             {
                 var beamObject = new GameObject("EFTEffectManager_SeverityBeam", Il2CppTypeBridge.Components(typeof(RectTransform)))
@@ -174,12 +221,12 @@ namespace EFTEffectManager
                 };
 
                 _beamRect = (RectTransform)beamObject.transform;
-                _beamRect.SetParent(_icon.transform, false);
+
+                _beamRect.SetParent(_iconRect.parent, false);
                 _beamRect.SetAsFirstSibling();
-                _beamRect.anchorMin = new Vector2(1f, 0.5f);
-                _beamRect.anchorMax = new Vector2(1f, 0.5f);
+                _beamRect.anchorMin = new Vector2(0.5f, 0.5f);
+                _beamRect.anchorMax = new Vector2(0.5f, 0.5f);
                 _beamRect.pivot = new Vector2(0f, 0.5f);
-                _beamRect.anchoredPosition = new Vector2(BeamGap, 0f);
 
                 _beam = beamObject.AddComponent<Image>();
                 _beam.sprite = BeamSprite;
@@ -189,8 +236,8 @@ namespace EFTEffectManager
                 _beam.maskable = false;
             }
 
-            _beamRect.sizeDelta = new Vector2(BeamWidth, beamHeight);
-            _beamRect.localScale = Vector3.one;
+            PlaceBeam();
+            _beamRect.localScale = _iconRect.localScale;
             _beam.color = _beamColor;
             _beam.enabled = true;
         }
@@ -302,7 +349,7 @@ namespace EFTEffectManager
                 for (int x = 0; x < width; x++)
                 {
                     float normalizedX = (x + 0.5f) / width;
-                    float horizontal = Mathf.Pow(1f - normalizedX, 1.2f);
+                    float horizontal = Mathf.Pow(1f - normalizedX, 1.2f) * Mathf.Clamp01(normalizedX / BeamFadeIn);
                     byte alpha = (byte)Mathf.Clamp(Mathf.RoundToInt(255f * vertical * horizontal), 0, 255);
                     pixels[y * width + x] = new Color32(255, 255, 255, alpha);
                 }
